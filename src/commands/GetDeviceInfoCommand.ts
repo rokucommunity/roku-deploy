@@ -11,7 +11,8 @@ export class GetDeviceInfoCommand {
             device: resolveDeviceOption(args, config),
             devices: config.devices,
             ecpPort: args.ecpPort ?? config.ecpPort,
-            timeout: args.timeout ?? config.timeout
+            timeout: args.timeout ?? config.timeout,
+            enhance: args.enhance
         }));
         console.log(util.objectToTableString(deviceInfo));
     }

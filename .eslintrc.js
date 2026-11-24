@@ -20,6 +20,7 @@ module.exports = {
     ],
     rules: {
         'local-rules/require-release-tag': 'error',
+        'local-rules/forward-command-options': 'error',
         '@typescript-eslint/array-type': 'off',
         '@typescript-eslint/consistent-type-assertions': 'off',
         '@typescript-eslint/explicit-function-return-type': 'off',
