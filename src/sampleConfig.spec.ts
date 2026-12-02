@@ -8,12 +8,42 @@ import { tempDir } from './testUtils.spec';
 import { sampleConfigPath } from './commands/InitCommand';
 import type { RokuDeployOptions } from './RokuDeployOptions';
 
-//the flat keys the sample is allowed to use, typed against RokuDeployOptions so a renamed or removed
-//option fails to compile here before the sample can drift from the real shape
-const sampleKeys: Array<keyof RokuDeployOptions> = [
-    'device', 'rceToken', 'rootDir', 'files', 'stagingDir', 'outFile',
-    'convertToSquashfs', 'signingPassword', 'rekeySignedPackage', 'logLevel'
-];
+//a template carrying every RokuDeployOptions key. `satisfies Required<RokuDeployOptions>` fails to
+//compile the moment an option is added, renamed, or typo'd, so the key check below can never silently
+//drift from the real option shape (mirrors the `satisfies Required<...>` guard the CLI commands use).
+const optionTemplate = {
+    rootDir: '',
+    appType: 'channel',
+    files: [],
+    device: { host: '' },
+    packagePort: 0,
+    ecpPort: 0,
+    screenshotDir: '',
+    timeout: 0,
+    username: '',
+    password: '',
+    signingPassword: '',
+    devId: '',
+    failOnCompileError: false,
+    logLevel: 'log',
+    deleteDevChannel: false,
+    packageUploadOverrides: {},
+    rceToken: '',
+    stagingDir: '',
+    outFile: '',
+    convertToSquashfs: false,
+    rekeySignedPackage: '',
+    autoLaunch: false,
+    incrementBuildNumber: false,
+    outDir: '',
+    stagingFolderPath: '',
+    host: '',
+    remotePort: 0,
+    deleteInstalledChannel: false
+} satisfies Required<RokuDeployOptions>;
+
+//the keys the sample is allowed to use, derived from the template so the list maintains itself
+const sampleKeys = Object.keys(optionTemplate);
 //the keys the sample's inline device config may use: the DeviceConfig targeting identifiers plus the
 //Roku `password` the sample documents alongside the host
 const deviceEntryKeys = ['host', 'password', 'esn', 'id', 'instanceUrl', 'rceToken'];
@@ -55,7 +85,7 @@ describe('src/rokudeploy.sample.jsonc', () => {
     });
 
     it('uses only keys that exist on RokuDeployOptions', () => {
-        const unknown = Object.keys(full).filter(key => !(sampleKeys as string[]).includes(key));
+        const unknown = Object.keys(full).filter(key => !sampleKeys.includes(key));
         expect(unknown).to.eql([]);
     });
 
