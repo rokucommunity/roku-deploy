@@ -1,4 +1,5 @@
 import { rokuDeploy } from '../index';
+import type { ConvertToSquashfsOptions } from '../index';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
 export class ConvertToSquashfsCommand {
@@ -13,6 +14,6 @@ export class ConvertToSquashfsCommand {
             password: args.password ?? config.password,
             packagePort: args.packagePort ?? config.packagePort,
             timeout: args.timeout ?? config.timeout
-        }));
+        } satisfies Required<ConvertToSquashfsOptions>));
     }
 }

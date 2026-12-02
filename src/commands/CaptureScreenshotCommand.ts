@@ -1,3 +1,4 @@
+import type { CaptureScreenshotOptions } from '../index';
 import { rokuDeploy } from '../index';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
@@ -17,6 +18,6 @@ export class CaptureScreenshotCommand {
             screenshotDir: config.screenshotDir,
             autoExtension: args.autoExtension,
             cwd: args.cwd
-        }));
+        } satisfies Required<CaptureScreenshotOptions>));
     }
 }

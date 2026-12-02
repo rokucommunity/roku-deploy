@@ -1,4 +1,5 @@
 import { rokuDeploy } from '../index';
+import type { SendTextOptions } from '../index';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
 export class SendTextCommand {
@@ -12,6 +13,6 @@ export class SendTextCommand {
             ecpPort: args.ecpPort ?? config.ecpPort,
             timeout: args.timeout ?? config.timeout,
             text: args.text
-        }));
+        } satisfies Required<SendTextOptions>));
     }
 }
