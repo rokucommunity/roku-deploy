@@ -1,5 +1,5 @@
 import { rokuDeploy } from '../index';
-import type { SideloadOptions } from '../index';
+import type { BaseSideloadOptions, RekeyDeviceOptions, SideloadOptions } from '../index';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
 /**
@@ -13,9 +13,7 @@ export class SideloadCommand {
         //--rekey installs the signing key first so the dev channel runs under it
         if (args.rekey) {
             await rokuDeploy.rekeyDevice(definedOptions({
-                device: resolveDeviceOption(args, config),
-                devices: config.devices,
-                username: args.username ?? config.username,
+                device: resolveDeviceOption(args, config),                username: args.username ?? config.username,
                 password: args.password ?? config.password,
                 packagePort: args.packagePort ?? config.packagePort,
                 timeout: args.timeout ?? config.timeout,
@@ -23,15 +21,13 @@ export class SideloadCommand {
                 signingPassword: args.signingPassword ?? config.signingPassword,
                 devId: args.devId ?? config.devId,
                 cwd: args.cwd
-            }));
+            } satisfies Required<RekeyDeviceOptions>));
         }
 
         //sideload installs over the dev web server and can close the running channel over ecp, so it takes
         //both the request and ecp options
         await rokuDeploy.sideload(definedOptions({
-            device: resolveDeviceOption(args, config),
-            devices: config.devices,
-            username: args.username ?? config.username,
+            device: resolveDeviceOption(args, config),            username: args.username ?? config.username,
             password: args.password ?? config.password,
             packagePort: args.packagePort ?? config.packagePort,
             ecpPort: args.ecpPort ?? config.ecpPort,
@@ -48,6 +44,7 @@ export class SideloadCommand {
             remoteDebugConnectEarly: args.remoteDebugConnectEarly,
             dir: args.dir ?? config.rootDir,
             zip: args.zip
-        }) as SideloadOptions);
+            //SideloadOptions is a zip-xor-dir union, so check against the flat shape and cast after
+        } satisfies Required<BaseSideloadOptions & { dir?: string; zip?: string }>) as SideloadOptions);
     }
 }

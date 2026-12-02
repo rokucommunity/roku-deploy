@@ -84,7 +84,6 @@ interface CommandSpec {
 //cli only: rokudeploy.json has no cwd (its paths are relative to the json file itself). Every tier takes cwd.
 const cwdField: Field = { option: 'cwd', cli: ['cwd', './cli-cwd'] };
 const deviceField: Field = { option: 'device', config: ['device', { host: '1.1.1.1' }], cli: ['host', '2.2.2.2'], fromCli: { host: '2.2.2.2' } };
-const devicesField: Field = { option: 'devices', config: ['devices', { tv: { host: '1.1.1.1' } }] };
 const usernameField: Field = { option: 'username', config: ['username', 'config-user'], cli: ['username', 'cli-user'] };
 const passwordField: Field = { option: 'password', config: ['password', 'config-pass'], cli: ['password', 'cli-pass'] };
 const packagePortField: Field = { option: 'packagePort', config: ['packagePort', 81], cli: ['packagePort', 82] };
@@ -93,11 +92,11 @@ const timeoutField: Field = { option: 'timeout', config: ['timeout', 1000], cli:
 
 //cwd is per-command (a method takes it only if its *Options has it), so it is NOT a request-tier common;
 //request commands that take cwd (rekey, screenshot, package) list cwdField in their own fields.
-const requestCommonFields: Field[] = [deviceField, devicesField, usernameField, passwordField, packagePortField, timeoutField];
+const requestCommonFields: Field[] = [deviceField, usernameField, passwordField, packagePortField, timeoutField];
 //ecp methods (BaseEcpOptions) resolve no paths, so they take no cwd
-const ecpCommonFields: Field[] = [deviceField, devicesField, ecpPortField, timeoutField];
+const ecpCommonFields: Field[] = [deviceField, ecpPortField, timeoutField];
 //the full union, still handed to not-yet-converted commands (no tier) and used to build everyConfigKey
-const commonFields: Field[] = [deviceField, devicesField, usernameField, passwordField, packagePortField, ecpPortField, timeoutField, cwdField];
+const commonFields: Field[] = [deviceField, usernameField, passwordField, packagePortField, ecpPortField, timeoutField, cwdField];
 
 //v3 host -> device applies to any device command; v3 remotePort -> ecpPort only to ecp commands
 const deviceTranslations: Translation[] = [
@@ -291,7 +290,7 @@ const specs: CommandSpec[] = [
     },
     { name: 'squash', run: args => new ConvertToSquashfsCommand().run(args), method: 'convertToSquashfs', stubs: ['convertToSquashfs'], tier: 'request', fields: [], translations: [] },
     { name: 'deleteDevChannel', run: args => new DeleteDevChannelCommand().run(args), method: 'deleteDevChannel', stubs: ['deleteDevChannel'], tier: 'request', fields: [], translations: [] },
-    { name: 'getDeviceInfo', run: args => new GetDeviceInfoCommand().run(args), method: 'getDeviceInfo', stubs: ['getDeviceInfo'], resolves: { 'device-id': '1234' }, tier: 'ecp', fields: [], translations: [] },
+    { name: 'getDeviceInfo', run: args => new GetDeviceInfoCommand().run(args), method: 'getDeviceInfo', stubs: ['getDeviceInfo'], resolves: { 'device-id': '1234' }, tier: 'ecp', fields: [{ option: 'enhance', cli: ['enhance', true] }], translations: [] },
     { name: 'getDevId', run: args => new GetDevIdCommand().run(args), method: 'getDevId', stubs: ['getDevId'], tier: 'ecp', fields: [], translations: [] },
     { name: 'keyPress', run: args => new KeyPressCommand().run(args), method: 'keyPress', stubs: ['keyPress'], tier: 'ecp', fields: [{ option: 'key', cli: ['key', 'Home'] }], translations: [] },
     { name: 'keyUp', run: args => new KeyUpCommand().run(args), method: 'keyUp', stubs: ['keyUp'], tier: 'ecp', fields: [{ option: 'key', cli: ['key', 'Home'] }], translations: [] },

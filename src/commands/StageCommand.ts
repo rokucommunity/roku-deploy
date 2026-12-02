@@ -1,4 +1,5 @@
 import { rokuDeploy } from '../index';
+import type { StageOptions } from '../index';
 import { definedOptions, loadRokuDeployJson } from './commandUtils';
 
 export class StageCommand {
@@ -13,6 +14,6 @@ export class StageCommand {
             out: args.out ?? config.stagingDir,
             incrementBuildNumber: args.incrementBuildNumber ?? config.incrementBuildNumber,
             cwd: args.cwd
-        }));
+        } satisfies Required<StageOptions>));
     }
 }

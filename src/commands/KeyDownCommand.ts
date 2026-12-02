@@ -1,4 +1,5 @@
 import { rokuDeploy } from '../index';
+import type { KeyDownOptions } from '../index';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
 export class KeyDownCommand {
@@ -7,11 +8,9 @@ export class KeyDownCommand {
 
         //keyDown is an ecp call (BaseEcpOptions): device/ecpPort/timeout, no password or cwd
         await rokuDeploy.keyDown(definedOptions({
-            device: resolveDeviceOption(args, config),
-            devices: config.devices,
-            ecpPort: args.ecpPort ?? config.ecpPort,
+            device: resolveDeviceOption(args, config),            ecpPort: args.ecpPort ?? config.ecpPort,
             timeout: args.timeout ?? config.timeout,
             key: args.key
-        }));
+        } satisfies Required<KeyDownOptions>));
     }
 }

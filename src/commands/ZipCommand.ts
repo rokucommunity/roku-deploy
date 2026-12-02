@@ -1,4 +1,5 @@
 import { rokuDeploy } from '../index';
+import type { ZipOptions } from '../index';
 import { definedOptions, getConfigOutPath, loadRokuDeployJson } from './commandUtils';
 
 export class ZipCommand {
@@ -13,6 +14,6 @@ export class ZipCommand {
             out: args.out ?? getConfigOutPath(config),
             incrementBuildNumber: args.incrementBuildNumber ?? config.incrementBuildNumber,
             cwd: args.cwd
-        }));
+        } satisfies Required<ZipOptions>));
     }
 }

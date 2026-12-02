@@ -3,14 +3,15 @@ import { rokuDeploy } from '../index';
 import { util } from '../util';
 import type { DeviceStatus, RceDevice } from '../RceManagementClient';
 import { RceManagementClient } from '../RceManagementClient';
-import type { DeviceRegistryEntry, RokuDeployOptions } from '../RokuDeployOptions';
-import type { DeviceOption } from '../DeviceConfig';
+import type { RokuDeployOptions } from '../RokuDeployOptions';
+import type { DeviceConfig, DeviceOption } from '../DeviceConfig';
+import { isRceDeviceConfigByEsn, isRceDeviceConfigById } from '../DeviceConfig';
 
 /**
  * The device a command should target. A cli `--host`/`--esn`/`--instanceUrl` wins (an RCE address carries
- * `--rceToken`, falling back to the config's `rceToken`); otherwise the config's `device` (an inline config
- * or a registry name) is used, or the v3 `host` key as an inline device. Undefined when none is set, so the
- * library's own required-option check reports it.
+ * `--rceToken`, falling back to the config's `rceToken`); otherwise the config's inline `device` is used,
+ * or the v3 `host` key as an inline device. Undefined when none is set, so the library's own
+ * required-option check reports it.
  */
 export function resolveDeviceOption(args: Record<string, any>, config: RokuDeployOptions): DeviceOption | undefined {
     const token = args.rceToken ?? config.rceToken;
@@ -29,7 +30,7 @@ export function resolveDeviceOption(args: Record<string, any>, config: RokuDeplo
 
 /**
  * Drop keys whose value is undefined or null, so a cli/config option left unset does not reach the method as an
- * explicit `undefined` (which would mask the same setting on the constructor or a devices-registry entry).
+ * explicit `undefined` (which would mask the same setting on the constructor options).
  * Command handlers list every option explicitly and wrap the result in this.
  */
 export function definedOptions<T extends object>(options: T): T {
@@ -115,33 +116,18 @@ export function createRceClient(token: string | undefined): RceManagementClient 
 }
 
 /**
- * Look up the device registry entry named by `device` (if it IS a registry name — an inline
- * device config object passes through as-is). Returns undefined when no device is named.
+ * Resolve the target RCE device from `--deviceId`, `--esn`, or an inline `device` config that
+ * carries an `id` or `esn`.
  */
-export function resolveRegistryEntry(options: { device?: string | DeviceRegistryEntry; devices?: Record<string, DeviceRegistryEntry> }): DeviceRegistryEntry | undefined {
-    if (typeof options.device === 'string') {
-        const entry = options.devices?.[options.device];
-        if (!entry) {
-            throw new Error(`Device '${options.device}' was not found in the devices registry`);
-        }
-        return entry;
-    }
-    return options.device;
-}
-
-/**
- * Resolve the target device from `--deviceId`, `--esn`, or `--device` (a devices-registry name
- * or inline device config whose entry carries an `id` or `esn`).
- */
-export async function resolveRceDevice(client: RceManagementClient, options: { deviceId?: number; esn?: string; device?: string | DeviceRegistryEntry; devices?: Record<string, DeviceRegistryEntry> }): Promise<RceDevice> {
+export async function resolveRceDevice(client: RceManagementClient, options: { deviceId?: number; esn?: string; device?: DeviceConfig }): Promise<RceDevice> {
     let { deviceId, esn } = options;
     if (deviceId === undefined && !esn) {
-        const entry = resolveRegistryEntry(options);
-        if (entry) {
-            deviceId = entry.id;
-            esn = entry.esn;
+        const device = options.device;
+        if (device) {
+            deviceId = isRceDeviceConfigById(device) ? device.id : undefined;
+            esn = isRceDeviceConfigByEsn(device) ? device.esn : undefined;
             if (deviceId === undefined && !esn) {
-                throw new Error(`Device '${typeof options.device === 'string' ? options.device : JSON.stringify(options.device)}' is not an RCE device (needs an 'id' or 'esn')`);
+                throw new Error(`Device '${JSON.stringify(device)}' is not an RCE device (needs an 'id' or 'esn')`);
             }
         }
     }
@@ -155,7 +141,7 @@ export async function resolveRceDevice(client: RceManagementClient, options: { d
         }
         return device;
     }
-    throw new Error('A device is required. Pass --deviceId, --esn, or --device');
+    throw new Error('A device is required. Pass --deviceId or --esn');
 }
 
 /**
