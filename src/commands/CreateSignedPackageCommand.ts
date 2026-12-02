@@ -36,6 +36,7 @@ export class CreateSignedPackageCommand {
                 failOnCompileError: args.failOnCompileError ?? config.failOnCompileError,
                 deleteDevChannel: args.deleteDevChannel ?? config.deleteDevChannel,
                 packageUploadOverrides: config.packageUploadOverrides,
+                incrementBuildNumber: args.incrementBuildNumber ?? config.incrementBuildNumber,
                 //package exposes no --remoteDebug flags, so these stay unset; forwarded for completeness
                 remoteDebug: args.remoteDebug,
                 remoteDebugConnectEarly: args.remoteDebugConnectEarly,
