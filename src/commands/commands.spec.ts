@@ -288,7 +288,7 @@ const specs: CommandSpec[] = [
     },
     { name: 'squash', run: args => new ConvertToSquashfsCommand().run(args), method: 'convertToSquashfs', stubs: ['convertToSquashfs'], tier: 'request', fields: [], translations: [] },
     { name: 'deleteDevChannel', run: args => new DeleteDevChannelCommand().run(args), method: 'deleteDevChannel', stubs: ['deleteDevChannel'], tier: 'request', fields: [], translations: [] },
-    { name: 'getDeviceInfo', run: args => new GetDeviceInfoCommand().run(args), method: 'getDeviceInfo', stubs: ['getDeviceInfo'], resolves: { 'device-id': '1234' }, tier: 'ecp', fields: [{ option: 'enhance', cli: ['enhance', true] }], translations: [] },
+    { name: 'getDeviceInfo', run: args => new GetDeviceInfoCommand().run(args), method: 'getDeviceInfo', stubs: ['getDeviceInfo'], resolves: { 'device-id': '1234' }, tier: 'ecp', fields: [], translations: [] },
     { name: 'getDevId', run: args => new GetDevIdCommand().run(args), method: 'getDevId', stubs: ['getDevId'], tier: 'ecp', fields: [], translations: [] },
     { name: 'keyPress', run: args => new KeyPressCommand().run(args), method: 'keyPress', stubs: ['keyPress'], tier: 'ecp', fields: [{ option: 'key', cli: ['key', 'Home'] }], translations: [] },
     { name: 'keyUp', run: args => new KeyUpCommand().run(args), method: 'keyUp', stubs: ['keyUp'], tier: 'ecp', fields: [{ option: 'key', cli: ['key', 'Home'] }], translations: [] },

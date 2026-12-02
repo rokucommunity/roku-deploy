@@ -25,6 +25,7 @@ export class CreateSignedPackageCommand {
             }));
         }
 
+        //the `package` command does not offer the per-session remote-debug switches, so they are not passed here
         if (args.sideload) {
             await rokuDeploy.sideload(definedOptions({
                 device: resolveDeviceOption(args, config),
@@ -40,9 +41,6 @@ export class CreateSignedPackageCommand {
                 failOnCompileError: args.failOnCompileError ?? config.failOnCompileError,
                 deleteDevChannel: args.deleteDevChannel ?? config.deleteDevChannel,
                 packageUploadOverrides: config.packageUploadOverrides,
-                //package exposes no --remoteDebug flags, so these stay unset; forwarded for completeness
-                remoteDebug: args.remoteDebug,
-                remoteDebugConnectEarly: args.remoteDebugConnectEarly,
                 dir: args.dir ?? config.rootDir,
                 zip: args.zip
             }) as SideloadOptions);
