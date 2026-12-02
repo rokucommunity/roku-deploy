@@ -37,7 +37,8 @@ export class CreateSignedPackageCommand {
                 deleteDevChannel: args.deleteDevChannel ?? config.deleteDevChannel,
                 packageUploadOverrides: config.packageUploadOverrides,
                 incrementBuildNumber: args.incrementBuildNumber ?? config.incrementBuildNumber,
-                //package exposes no --remoteDebug flags, so these stay unset; forwarded for completeness
+                //package exposes no --autoLaunch/--remoteDebug flags, so these stay unset; forwarded for completeness
+                autoLaunch: args.autoLaunch,
                 remoteDebug: args.remoteDebug,
                 remoteDebugConnectEarly: args.remoteDebugConnectEarly,
                 dir: args.dir ?? config.rootDir,
