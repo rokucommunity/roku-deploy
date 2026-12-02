@@ -1,4 +1,5 @@
 import { rokuDeploy } from '../index';
+import type { RekeyDeviceOptions } from '../index';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
 export class RekeyDeviceCommand {
@@ -18,6 +19,6 @@ export class RekeyDeviceCommand {
             signingPassword: args.signingPassword ?? config.signingPassword,
             devId: args.devId ?? config.devId,
             cwd: args.cwd
-        }));
+        } satisfies Required<RekeyDeviceOptions>));
     }
 }

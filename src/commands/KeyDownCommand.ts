@@ -1,4 +1,5 @@
 import { rokuDeploy } from '../index';
+import type { KeyDownOptions } from '../index';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
 export class KeyDownCommand {
@@ -12,6 +13,6 @@ export class KeyDownCommand {
             ecpPort: args.ecpPort ?? config.ecpPort,
             timeout: args.timeout ?? config.timeout,
             key: args.key
-        }));
+        } satisfies Required<KeyDownOptions>));
     }
 }

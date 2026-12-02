@@ -1,4 +1,5 @@
 import { rokuDeploy } from '../index';
+import type { KeyPressOptions } from '../index';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
 export class KeyPressCommand {
@@ -12,6 +13,6 @@ export class KeyPressCommand {
             ecpPort: args.ecpPort ?? config.ecpPort,
             timeout: args.timeout ?? config.timeout,
             key: args.key
-        }));
+        } satisfies Required<KeyPressOptions>));
     }
 }

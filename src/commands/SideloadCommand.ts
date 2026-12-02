@@ -1,5 +1,5 @@
 import { rokuDeploy } from '../index';
-import type { SideloadOptions } from '../index';
+import type { BaseSideloadOptions, RekeyDeviceOptions, SideloadOptions } from '../index';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
 /**
@@ -23,7 +23,7 @@ export class SideloadCommand {
                 signingPassword: args.signingPassword ?? config.signingPassword,
                 devId: args.devId ?? config.devId,
                 cwd: args.cwd
-            }));
+            } satisfies Required<RekeyDeviceOptions>));
         }
 
         //sideload installs over the dev web server and can close the running channel over ecp, so it takes
@@ -46,6 +46,7 @@ export class SideloadCommand {
             remoteDebugConnectEarly: args.remoteDebugConnectEarly,
             dir: args.dir ?? config.rootDir,
             zip: args.zip
-        }) as SideloadOptions);
+            //SideloadOptions is a zip-xor-dir union, so check against the flat shape and cast after
+        } satisfies Required<BaseSideloadOptions & { dir?: string; zip?: string }>) as SideloadOptions);
     }
 }

@@ -1,4 +1,5 @@
 import { rokuDeploy } from '../index';
+import type { GetDeviceInfoOptions } from '../index';
 import { util } from '../util';
 import { definedOptions, loadRokuDeployJson, resolveDeviceOption } from './commandUtils';
 
@@ -11,8 +12,9 @@ export class GetDeviceInfoCommand {
             device: resolveDeviceOption(args, config),
             devices: config.devices,
             ecpPort: args.ecpPort ?? config.ecpPort,
-            timeout: args.timeout ?? config.timeout
-        }));
+            timeout: args.timeout ?? config.timeout,
+            enhance: args.enhance
+        } satisfies Required<GetDeviceInfoOptions>));
         console.log(util.objectToTableString(deviceInfo));
     }
 }
