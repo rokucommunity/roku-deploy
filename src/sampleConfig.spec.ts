@@ -8,39 +8,39 @@ import { tempDir } from './testUtils.spec';
 import { sampleConfigPath } from './commands/InitCommand';
 import type { RokuDeployOptions } from './RokuDeployOptions';
 
-//a template carrying every RokuDeployOptions key. `satisfies Required<RokuDeployOptions>` fails to
-//compile the moment an option is added, renamed, or typo'd, so the key check below can never silently
-//drift from the real option shape (mirrors the `satisfies Required<...>` guard the CLI commands use).
-const optionTemplate = {
-    rootDir: '',
-    appType: 'channel',
-    files: [],
-    device: { host: '' },
-    packagePort: 0,
-    ecpPort: 0,
-    screenshotDir: '',
-    timeout: 0,
-    username: '',
-    password: '',
-    signingPassword: '',
-    devId: '',
-    failOnCompileError: false,
-    logLevel: 'log',
-    deleteDevChannel: false,
-    packageUploadOverrides: {},
-    rceToken: '',
-    stagingDir: '',
-    outFile: '',
-    convertToSquashfs: false,
-    rekeySignedPackage: '',
-    autoLaunch: false,
-    incrementBuildNumber: false,
-    outDir: '',
-    stagingFolderPath: '',
-    host: '',
-    remotePort: 0,
-    deleteInstalledChannel: false
-} satisfies Required<RokuDeployOptions>;
+//a template carrying every RokuDeployOptions key. The `Record<keyof RokuDeployOptions, true>` annotation
+//fails to compile the moment an option is added, renamed, or typo'd, so the key check below can never
+//silently drift from the real option shape.
+const optionTemplate: Record<keyof RokuDeployOptions, true> = {
+    rootDir: true,
+    appType: true,
+    files: true,
+    device: true,
+    packagePort: true,
+    ecpPort: true,
+    screenshotDir: true,
+    timeout: true,
+    username: true,
+    password: true,
+    signingPassword: true,
+    devId: true,
+    failOnCompileError: true,
+    logLevel: true,
+    deleteDevChannel: true,
+    packageUploadOverrides: true,
+    rceToken: true,
+    stagingDir: true,
+    outFile: true,
+    convertToSquashfs: true,
+    rekeySignedPackage: true,
+    autoLaunch: true,
+    incrementBuildNumber: true,
+    outDir: true,
+    stagingFolderPath: true,
+    host: true,
+    remotePort: true,
+    deleteInstalledChannel: true
+};
 
 //the keys the sample is allowed to use, derived from the template so the list maintains itself
 const sampleKeys = Object.keys(optionTemplate);
