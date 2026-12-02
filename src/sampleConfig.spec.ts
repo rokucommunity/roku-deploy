@@ -8,6 +8,12 @@ import { tempDir } from './testUtils.spec';
 import { sampleConfigPath } from './commands/InitCommand';
 import type { RokuDeployOptions } from './RokuDeployOptions';
 
+//the flat keys the sample is allowed to use, typed against RokuDeployOptions so a renamed or removed
+//option fails to compile here before the sample can drift from the real shape
+const sampleKeys: Array<keyof RokuDeployOptions> = [
+    'device', 'rceToken', 'rootDir', 'files', 'stagingDir', 'outFile',
+    'convertToSquashfs', 'signingPassword', 'rekeySignedPackage', 'logLevel'
+];
 //the keys the sample's inline device config may use: the DeviceConfig targeting identifiers plus the
 //Roku `password` the sample documents alongside the host
 const deviceEntryKeys = ['host', 'password', 'esn', 'id', 'instanceUrl', 'rceToken'];
@@ -46,6 +52,11 @@ describe('src/rokudeploy.sample.jsonc', () => {
         //nothing else is enabled
         const enabledKeys = Object.keys(live).filter(key => !['device', 'rootDir', 'files'].includes(key));
         expect(enabledKeys).to.eql([]);
+    });
+
+    it('uses only keys that exist on RokuDeployOptions', () => {
+        const unknown = Object.keys(full).filter(key => !(sampleKeys as string[]).includes(key));
+        expect(unknown).to.eql([]);
     });
 
     it('uses only device keys that exist on the device entry type', () => {
