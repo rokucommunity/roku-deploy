@@ -253,7 +253,8 @@ void yargs
             .option('host', { type: 'string', description: 'The IP Address of the target Roku', demandOption: false, conflicts: ['esn', 'instanceUrl'] })
             .option('esn', { type: 'string', description: 'The serial number (ESN) of a Roku Cloud Emulator (RCE) device (instead of --host)', demandOption: false, conflicts: ['instanceUrl'] })
             .option('instanceUrl', { type: 'string', description: 'The instance api url of a running RCE device (instead of --host or --esn)', demandOption: false })
-            .option('rceToken', { type: 'string', description: 'The RCE bearer token used with --esn or --instanceUrl. Falls back to "rceToken" in rokudeploy.json', demandOption: false });
+            .option('rceToken', { type: 'string', description: 'The RCE bearer token used with --esn or --instanceUrl. Falls back to "rceToken" in rokudeploy.json', demandOption: false })
+            .option('enhance', { type: 'boolean', description: 'Camel-case the device-info property names and convert boolean/number strings to real booleans/numbers', demandOption: false });
     }), (args: any) => {
         return new GetDeviceInfoCommand().run(args);
     })
