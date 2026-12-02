@@ -8,9 +8,7 @@ export class CaptureScreenshotCommand {
 
         //screenshot is a password-auth device call (BaseRequestOptions) plus its own out/screenshotDir/autoExtension
         await rokuDeploy.captureScreenshot(definedOptions({
-            device: resolveDeviceOption(args, config),
-            devices: config.devices,
-            username: args.username ?? config.username,
+            device: resolveDeviceOption(args, config),            username: args.username ?? config.username,
             password: args.password ?? config.password,
             packagePort: args.packagePort ?? config.packagePort,
             timeout: args.timeout ?? config.timeout,

@@ -84,7 +84,6 @@ interface CommandSpec {
 //cli only: rokudeploy.json has no cwd (its paths are relative to the json file itself). Every tier takes cwd.
 const cwdField: Field = { option: 'cwd', cli: ['cwd', './cli-cwd'] };
 const deviceField: Field = { option: 'device', config: ['device', { host: '1.1.1.1' }], cli: ['host', '2.2.2.2'], fromCli: { host: '2.2.2.2' } };
-const devicesField: Field = { option: 'devices', config: ['devices', { tv: { host: '1.1.1.1' } }] };
 const usernameField: Field = { option: 'username', config: ['username', 'config-user'], cli: ['username', 'cli-user'] };
 const passwordField: Field = { option: 'password', config: ['password', 'config-pass'], cli: ['password', 'cli-pass'] };
 const packagePortField: Field = { option: 'packagePort', config: ['packagePort', 81], cli: ['packagePort', 82] };
@@ -93,11 +92,11 @@ const timeoutField: Field = { option: 'timeout', config: ['timeout', 1000], cli:
 
 //cwd is per-command (a method takes it only if its *Options has it), so it is NOT a request-tier common;
 //request commands that take cwd (rekey, screenshot, package) list cwdField in their own fields.
-const requestCommonFields: Field[] = [deviceField, devicesField, usernameField, passwordField, packagePortField, timeoutField];
+const requestCommonFields: Field[] = [deviceField, usernameField, passwordField, packagePortField, timeoutField];
 //ecp methods (BaseEcpOptions) resolve no paths, so they take no cwd
-const ecpCommonFields: Field[] = [deviceField, devicesField, ecpPortField, timeoutField];
+const ecpCommonFields: Field[] = [deviceField, ecpPortField, timeoutField];
 //the full union, still handed to not-yet-converted commands (no tier) and used to build everyConfigKey
-const commonFields: Field[] = [deviceField, devicesField, usernameField, passwordField, packagePortField, ecpPortField, timeoutField, cwdField];
+const commonFields: Field[] = [deviceField, usernameField, passwordField, packagePortField, ecpPortField, timeoutField, cwdField];
 
 //v3 host -> device applies to any device command; v3 remotePort -> ecpPort only to ecp commands
 const deviceTranslations: Translation[] = [

@@ -12,9 +12,7 @@ export class CreateSignedPackageCommand {
 
         if (args.rekey) {
             await rokuDeploy.rekeyDevice(definedOptions({
-                device: resolveDeviceOption(args, config),
-                devices: config.devices,
-                username: args.username ?? config.username,
+                device: resolveDeviceOption(args, config),                username: args.username ?? config.username,
                 password: args.password ?? config.password,
                 packagePort: args.packagePort ?? config.packagePort,
                 timeout: args.timeout ?? config.timeout,
@@ -27,9 +25,7 @@ export class CreateSignedPackageCommand {
 
         if (args.sideload) {
             await rokuDeploy.sideload(definedOptions({
-                device: resolveDeviceOption(args, config),
-                devices: config.devices,
-                username: args.username ?? config.username,
+                device: resolveDeviceOption(args, config),                username: args.username ?? config.username,
                 password: args.password ?? config.password,
                 packagePort: args.packagePort ?? config.packagePort,
                 ecpPort: args.ecpPort ?? config.ecpPort,
@@ -53,9 +49,7 @@ export class CreateSignedPackageCommand {
         //`convertToSquashfs: false`) opts out
         if ((args.squash ?? config.convertToSquashfs) !== false) {
             await rokuDeploy.convertToSquashfs(definedOptions({
-                device: resolveDeviceOption(args, config),
-                devices: config.devices,
-                username: args.username ?? config.username,
+                device: resolveDeviceOption(args, config),                username: args.username ?? config.username,
                 password: args.password ?? config.password,
                 packagePort: args.packagePort ?? config.packagePort,
                 timeout: args.timeout ?? config.timeout
@@ -63,9 +57,7 @@ export class CreateSignedPackageCommand {
         }
 
         await rokuDeploy.createSignedPackage(definedOptions({
-            device: resolveDeviceOption(args, config),
-            devices: config.devices,
-            username: args.username ?? config.username,
+            device: resolveDeviceOption(args, config),            username: args.username ?? config.username,
             password: args.password ?? config.password,
             packagePort: args.packagePort ?? config.packagePort,
             timeout: args.timeout ?? config.timeout,

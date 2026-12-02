@@ -13,9 +13,7 @@ export class SideloadCommand {
         //--rekey installs the signing key first so the dev channel runs under it
         if (args.rekey) {
             await rokuDeploy.rekeyDevice(definedOptions({
-                device: resolveDeviceOption(args, config),
-                devices: config.devices,
-                username: args.username ?? config.username,
+                device: resolveDeviceOption(args, config),                username: args.username ?? config.username,
                 password: args.password ?? config.password,
                 packagePort: args.packagePort ?? config.packagePort,
                 timeout: args.timeout ?? config.timeout,
@@ -29,9 +27,7 @@ export class SideloadCommand {
         //sideload installs over the dev web server and can close the running channel over ecp, so it takes
         //both the request and ecp options
         await rokuDeploy.sideload(definedOptions({
-            device: resolveDeviceOption(args, config),
-            devices: config.devices,
-            username: args.username ?? config.username,
+            device: resolveDeviceOption(args, config),            username: args.username ?? config.username,
             password: args.password ?? config.password,
             packagePort: args.packagePort ?? config.packagePort,
             ecpPort: args.ecpPort ?? config.ecpPort,

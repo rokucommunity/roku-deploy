@@ -9,9 +9,7 @@ export class RemoteControlCommand {
 
         //remote-control drives keyPress/sendText, both ecp calls (BaseEcpOptions): device/ecpPort/timeout
         const options = definedOptions({
-            device: resolveDeviceOption(args, config),
-            devices: config.devices,
-            ecpPort: args.ecpPort ?? config.ecpPort,
+            device: resolveDeviceOption(args, config),            ecpPort: args.ecpPort ?? config.ecpPort,
             timeout: args.timeout ?? config.timeout
         });
 
