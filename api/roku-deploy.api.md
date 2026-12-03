@@ -19,7 +19,6 @@ import * as WebSocket from 'ws';
 export interface BaseEcpOptions {
     // (undocumented)
     device: DeviceOption;
-    devices?: Record<string, DeviceRegistryEntry>;
     // (undocumented)
     ecpPort?: number;
     timeout?: number;
@@ -29,7 +28,6 @@ export interface BaseEcpOptions {
 export interface BaseRequestOptions {
     // (undocumented)
     device: DeviceOption;
-    devices?: Record<string, DeviceRegistryEntry>;
     // (undocumented)
     packagePort?: number;
     // (undocumented)
@@ -48,6 +46,8 @@ export type BaseSideloadOptions = BaseRequestOptions & BaseEcpOptions & {
     remoteDebugConnectEarly?: boolean;
     failOnCompileError?: boolean;
     deleteDevChannel?: boolean;
+    autoLaunch?: boolean;
+    incrementBuildNumber?: boolean;
     cwd?: string;
     packageUploadOverrides?: PackageUploadOverridesOptions;
 };
@@ -192,7 +192,6 @@ export interface CreateSnapshotOptions extends RceManagementRequestOptions {
 // @public (undocumented)
 export interface CreateSocketOptions {
     device?: DeviceOption;
-    devices?: Record<string, DeviceRegistryEntry>;
     port: number;
 }
 
@@ -565,34 +564,7 @@ export interface DeviceInfoRaw {
 export type DeviceInstanceStatus = 'created' | 'pending' | 'running' | 'completed' | 'failed' | 'crashed' | 'unknown';
 
 // @public
-export type DeviceOption = string | DeviceConfig;
-
-// @public
-export interface DeviceRegistryEntry extends DeviceRegistrySettings {
-    // (undocumented)
-    esn?: string;
-    // (undocumented)
-    host?: string;
-    id?: number;
-    // (undocumented)
-    instanceUrl?: string;
-    // (undocumented)
-    rceToken?: string;
-}
-
-// @public
-export interface DeviceRegistrySettings {
-    // (undocumented)
-    ecpPort?: number;
-    // (undocumented)
-    packagePort?: number;
-    // (undocumented)
-    password?: string;
-    // (undocumented)
-    timeout?: number;
-    // (undocumented)
-    username?: string;
-}
+export type DeviceOption = DeviceConfig;
 
 // @public (undocumented)
 export interface DeviceRun {
@@ -1017,6 +989,18 @@ export class MissingRequiredOptionError extends ConfigurationError {
     readonly code = RokuDeployErrorCode.MISSING_REQUIRED_OPTION;
 }
 
+// @public
+export interface NoFilesStagedDetails {
+    files: unknown[];
+    rootDir: string;
+}
+
+// @public
+export class NoFilesStagedError extends RokuDeployError<NoFilesStagedDetails> {
+    // (undocumented)
+    readonly code = RokuDeployErrorCode.NO_FILES_STAGED;
+}
+
 // @public (undocumented)
 export interface PackageUploadOverridesOptions {
     // (undocumented)
@@ -1157,6 +1141,7 @@ export class RceManagementClient {
     listFirmwareVersions(options?: ListFirmwareVersionsOptions): Promise<FirmwareVersion[]>;
     listSnapshots(options: ListSnapshotsOptions): Promise<Snapshot[]>;
     protected send<TResponse>(method: HttpMethod, path: string, options?: SendOptions): Promise<TResponse>;
+    sendDeveloperSettingsCombo(options: SendDeveloperSettingsComboOptions): Promise<void>;
     startDevice(options: StartDeviceOptions): Promise<RceDevice>;
     stopDevice(options: StopDeviceOptions): Promise<RceDevice>;
     updateDevice(options: UpdateDeviceOptions): Promise<RceDevice>;
@@ -1454,7 +1439,6 @@ export class RokuDeploy {
     rebootDevice(options: RebootDeviceOptions): Promise<RebootDeviceResult>;
     rekeyDevice(options: RekeyDeviceOptions): Promise<void>;
     resolveFilesArray(options: ResolveFilesArrayOptions): Promise<StandardizedFileEntry[]>;
-    sendDeveloperSettingsCombo(options: SendDeveloperSettingsComboOptions): Promise<void>;
     sendEcpRequest(options: SendEcpRequestOptions): Promise<EcpResult>;
     sendKeySequence(options: SendKeySequenceOptions): Promise<void>;
     sendText(options: SendTextOptions): Promise<void>;
@@ -1474,7 +1458,6 @@ export const rokuDeploy: RokuDeploy;
 // @public
 export interface RokuDeployConstructorOptions {
     device?: DeviceOption;
-    devices?: Record<string, DeviceRegistryEntry>;
     ecpPort?: number;
     logger?: Logger;
     packagePort?: number;
@@ -1513,6 +1496,8 @@ export enum RokuDeployErrorCode {
     // (undocumented)
     MISSING_REQUIRED_OPTION = "MISSING_REQUIRED_OPTION",
     // (undocumented)
+    NO_FILES_STAGED = "NO_FILES_STAGED",
+    // (undocumented)
     RCE_MANAGEMENT_API_ERROR = "RCE_MANAGEMENT_API_ERROR",
     // (undocumented)
     UNAUTHORIZED = "UNAUTHORIZED",
@@ -1529,21 +1514,18 @@ export enum RokuDeployErrorCode {
 // @public
 export interface RokuDeployOptions {
     appType?: 'channel' | 'dcl';
-    // @deprecated
     autoLaunch?: boolean;
     convertToSquashfs?: boolean;
     deleteDevChannel?: boolean;
     // @deprecated
     deleteInstalledChannel?: boolean;
     device?: DeviceOption;
-    devices?: Record<string, DeviceRegistryEntry>;
     devId?: string;
     ecpPort?: number;
     failOnCompileError?: boolean;
     files?: FileEntry[];
     // @deprecated
     host?: string;
-    // @deprecated
     incrementBuildNumber?: boolean;
     logLevel?: LogLevel | LogLevelNumeric;
     // @deprecated
@@ -1555,22 +1537,10 @@ export interface RokuDeployOptions {
         formData?: Record<string, any>;
     };
     password?: string;
-    // @deprecated
-    project?: string;
     rceToken?: string;
     rekeySignedPackage?: string;
     // @deprecated
-    remoteDebug?: boolean;
-    // @deprecated
-    remoteDebugConnectEarly?: boolean;
-    // @deprecated
     remotePort?: number;
-    // @deprecated
-    retainDeploymentArchive?: boolean;
-    // @deprecated
-    retainStagingDir?: boolean;
-    // @deprecated
-    retainStagingFolder?: boolean;
     rootDir?: string;
     screenshotDir?: string;
     signingPassword?: string;
@@ -1679,7 +1649,9 @@ export interface RokuRendezvousItem {
 }
 
 // @public (undocumented)
-export type SendDeveloperSettingsComboOptions = BaseEcpOptions;
+export interface SendDeveloperSettingsComboOptions extends RceManagementRequestOptions {
+    instanceUrl: string;
+}
 
 // @public (undocumented)
 export interface SendEcpRequestOptions extends BaseEcpOptions {
@@ -1702,7 +1674,7 @@ export interface SendKeyEventOptions extends BaseEcpOptions {
 
 // @public (undocumented)
 export interface SendKeySequenceOptions extends BaseEcpOptions {
-    keyDelayMs?: number;
+    keyDelay?: number;
     keys: RemoteKeyText[];
 }
 
@@ -1806,6 +1778,7 @@ export interface StageOptions {
     cwd?: string;
     // (undocumented)
     files?: FileEntry[];
+    incrementBuildNumber?: boolean;
     out?: string;
     // (undocumented)
     rootDir?: string;
@@ -1945,7 +1918,6 @@ export interface UserOrganisation {
 // @public (undocumented)
 export interface ValidateDeveloperPasswordOptions {
     device: DeviceOption;
-    devices?: Record<string, DeviceRegistryEntry>;
     password: string;
     port?: number;
     timeout?: number;
@@ -1961,6 +1933,7 @@ export interface ZipOptions {
     cwd?: string;
     dir: string;
     files?: FileEntry[];
+    incrementBuildNumber?: boolean;
     out?: string;
 }
 

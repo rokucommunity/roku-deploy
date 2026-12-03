@@ -83,7 +83,9 @@ void yargs
             .option('signingPassword', { type: 'string', description: 'The password of the signing key', demandOption: false })
             .option('devId', { type: 'string', description: 'The dev ID', demandOption: false })
             .option('cwd', { type: 'string', description: 'The current working directory to use for relative paths', demandOption: false })
-            .group(['zip', 'dir', 'ecpPort', 'close', 'remoteDebug', 'remoteDebugConnectEarly', 'failOnCompileError', 'deleteDevChannel', 'appType', 'host', 'esn', 'instanceUrl', 'rceToken', 'password', 'packagePort', 'timeout', 'config', 'logLevel'], '')
+            .option('autoLaunch', { type: 'boolean', description: 'Launch the channel on the device after install. On by default, use --no-autoLaunch to suppress it', demandOption: false })
+            .option('incrementBuildNumber', { type: 'boolean', description: 'Rewrite the manifest build_version to a yymmddHHMM timestamp before zipping', demandOption: false })
+            .group(['zip', 'dir', 'ecpPort', 'close', 'remoteDebug', 'remoteDebugConnectEarly', 'autoLaunch', 'incrementBuildNumber', 'failOnCompileError', 'deleteDevChannel', 'appType', 'host', 'esn', 'instanceUrl', 'rceToken', 'password', 'packagePort', 'timeout', 'config', 'logLevel'], '')
             .group(['rekey', 'pkg', 'signingPassword', 'devId'], 'Rekey:');
     }), (args: any) => {
         return new SideloadCommand().run(args);
@@ -115,6 +117,7 @@ void yargs
             .option('deleteDevChannel', { type: 'boolean', description: 'Remove the existing dev channel before installing. On by default, use --no-deleteDevChannel to keep it', demandOption: false })
             .option('appType', { type: 'string', description: 'The type of app to sideload. Use \'dcl\' for Device Component Libraries', choices: ['channel', 'dcl'], demandOption: false })
             .option('squash', { type: 'boolean', description: 'Convert the installed channel to squashfs before packaging. On by default, use --no-squash to skip', demandOption: false })
+            .option('incrementBuildNumber', { type: 'boolean', description: 'Rewrite the manifest build_version to a yymmddHHMM timestamp before zipping', demandOption: false })
             .option('cwd', { type: 'string', description: 'The current working directory to use for relative paths', demandOption: false })
             .group(['signingPassword', 'devId', 'appTitle', 'appVersion', 'manifestPath', 'out', 'host', 'esn', 'instanceUrl', 'rceToken', 'password', 'packagePort', 'timeout', 'config', 'logLevel'], '')
             .group(['rekey', 'pkg'], 'Rekey:')
@@ -192,7 +195,8 @@ void yargs
             .option('cwd', { type: 'string', description: 'The current working directory to use for relative paths', demandOption: false })
             .option('rootDir', { type: 'string', description: 'The selected root folder to be copied', demandOption: false })
             .option('files', { type: 'array', description: 'An array of source file paths indicating where the source files are', demandOption: false })
-            .option('out', { type: 'string', description: 'The selected staging folder where all files will be copied to', demandOption: false });
+            .option('out', { type: 'string', description: 'The selected staging folder where all files will be copied to', demandOption: false })
+            .option('incrementBuildNumber', { type: 'boolean', description: 'Rewrite the manifest build_version to a yymmddHHMM timestamp', demandOption: false });
     }), (args: any) => {
         return new StageCommand().run(args);
     })
@@ -253,7 +257,8 @@ void yargs
             .option('host', { type: 'string', description: 'The IP Address of the target Roku', demandOption: false, conflicts: ['esn', 'instanceUrl'] })
             .option('esn', { type: 'string', description: 'The serial number (ESN) of a Roku Cloud Emulator (RCE) device (instead of --host)', demandOption: false, conflicts: ['instanceUrl'] })
             .option('instanceUrl', { type: 'string', description: 'The instance api url of a running RCE device (instead of --host or --esn)', demandOption: false })
-            .option('rceToken', { type: 'string', description: 'The RCE bearer token used with --esn or --instanceUrl. Falls back to "rceToken" in rokudeploy.json', demandOption: false });
+            .option('rceToken', { type: 'string', description: 'The RCE bearer token used with --esn or --instanceUrl. Falls back to "rceToken" in rokudeploy.json', demandOption: false })
+            .option('enhance', { type: 'boolean', description: 'Camel-case the device-info property names and convert boolean/number strings to real booleans/numbers', demandOption: false });
     }), (args: any) => {
         return new GetDeviceInfoCommand().run(args);
     })
@@ -273,7 +278,6 @@ void yargs
             .command('start', ...withConfigHints('rce start', 'Boot an RCE device from a snapshot', (builder) => {
                 return builder
                     .option('token', { type: 'string', description: 'The RCE bearer token. Falls back to "rceToken" in rokudeploy.json', demandOption: false })
-                    .option('device', { type: 'string', description: 'A named device from the config devices registry (must carry an id or esn)', demandOption: false })
                     .option('deviceId', { type: 'number', description: 'The numeric management-api id of the RCE device', demandOption: false })
                     .option('esn', { type: 'string', description: 'The serial number (ESN) of the RCE device (instead of a deviceId)', demandOption: false })
                     .option('snapshot', { type: 'string', description: 'The name of the snapshot to boot from (\'live\' selects the live snapshot). Defaults to the live snapshot', demandOption: false })
@@ -284,8 +288,6 @@ void yargs
                     .option('timeout', { type: 'number', description: 'How long --wait polls before giving up, in seconds', demandOption: false, defaultDescription: '600' })
                     .option('cwd', { type: 'string', description: 'The current working directory to use for relative paths', demandOption: false })
                     .conflicts('deviceId', 'esn')
-                    .conflicts('device', 'deviceId')
-                    .conflicts('device', 'esn')
                     .conflicts('snapshot', 'snapshotId');
             }), (args: any) => {
                 return new RceStartCommand().run(args);
@@ -293,15 +295,12 @@ void yargs
             .command('stop', ...withConfigHints('rce stop', 'Shut down a running RCE device', (builder) => {
                 return builder
                     .option('token', { type: 'string', description: 'The RCE bearer token. Falls back to "rceToken" in rokudeploy.json', demandOption: false })
-                    .option('device', { type: 'string', description: 'A named device from the config devices registry (must carry an id or esn)', demandOption: false })
                     .option('deviceId', { type: 'number', description: 'The numeric management-api id of the RCE device', demandOption: false })
                     .option('esn', { type: 'string', description: 'The serial number (ESN) of the RCE device (instead of a deviceId)', demandOption: false })
                     .option('wait', { type: 'boolean', description: 'Wait for the device to reach the \'shutdown\' status before exiting', demandOption: false })
                     .option('timeout', { type: 'number', description: 'How long --wait polls before giving up, in seconds', demandOption: false, defaultDescription: '600' })
                     .option('cwd', { type: 'string', description: 'The current working directory to use for relative paths', demandOption: false })
-                    .conflicts('deviceId', 'esn')
-                    .conflicts('device', 'deviceId')
-                    .conflicts('device', 'esn');
+                    .conflicts('deviceId', 'esn');
             }), (args: any) => {
                 return new RceStopCommand().run(args);
             })
@@ -313,6 +312,7 @@ void yargs
             .option('dir', { type: 'string', description: 'The folder to be zipped', demandOption: false })
             .option('files', { type: 'array', description: 'Optional file patterns to filter which files are included (defaults to all files)', demandOption: false })
             .option('out', { type: 'string', description: 'The path to the zip file that will be created, relative to cwd', demandOption: false, alias: 'outZip' })
+            .option('incrementBuildNumber', { type: 'boolean', description: 'Rewrite the manifest build_version to a yymmddHHMM timestamp', demandOption: false })
             .option('cwd', { type: 'string', description: 'The current working directory to use for relative paths', demandOption: false });
     }), (args: any) => {
         return new ZipCommand().run(args);

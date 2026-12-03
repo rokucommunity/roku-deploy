@@ -968,6 +968,18 @@ describe('RokuDeploy', () => {
             expect(result).to.eql({ status: undefined, headers: {}, body: undefined });
         });
 
+        it('resolves an esn-addressed RCE device to its instance url', async () => {
+            const rd = new RokuDeploy({ rceToken: 'default-token' });
+            sinon.stub(rd as any, 'createRceManagementClient').returns({
+                getInstanceUrl: sinon.stub().resolves('https://device.rce.roku.com/instance/abc')
+            });
+            sinon.stub(rd as any, 'doGetRequest').resolves(undefined);
+
+            const result = await rd.sendEcpRequest({ device: { esn: 'ABC123' }, route: 'query/device-info' });
+
+            expect(result).to.eql({ status: undefined, headers: {}, body: undefined });
+        });
+
         it('retries against a refreshed instance url when the mesh reports the cached instance gone', async () => {
             const rd = new RokuDeploy({ rceToken: 'default-token' });
             const getInstanceUrlStub = sinon.stub();
@@ -1116,18 +1128,6 @@ describe('RokuDeploy', () => {
             await socketPromise;
 
             expect(capturedUrl).to.equal('ws://1.1.1.1:8060/some-other-route');
-        });
-
-        it('resolves a registry-name device through the devices registry', async () => {
-            const rd = new RokuDeploy({ devices: { 'my-device': { host: '2.2.2.2' } } });
-            stubCreateWebSocket(rd);
-
-            const socketPromise = rd.createEcpSocket({ device: 'my-device', route: 'perfetto-session' });
-            await flushMicrotasks();
-            fakeWebSocket.emit('open');
-            await socketPromise;
-
-            expect(capturedUrl).to.equal('ws://2.2.2.2:8060/perfetto-session');
         });
 
         it('routes an RCE device through the wss instance proxy with the X-Authorization bearer header', async () => {
@@ -1994,6 +1994,24 @@ describe('RokuDeploy', () => {
             expect(result.zipPath).to.equal(expectedPath);
         });
 
+        it('increments the manifest build_version in the zip without touching the source when incrementBuildNumber is true', async () => {
+            fsExtra.outputFileSync(s`${rootDir}/manifest`, 'title=Test\nbuild_version=00001');
+
+            await rokuDeploy.zip({
+                dir: rootDir,
+                out: `${outDir}/roku-deploy.zip`,
+                incrementBuildNumber: true
+            });
+
+            const zip = new JSZip();
+            const zipContents = await zip.loadAsync(fsExtra.readFileSync(`${outDir}/roku-deploy.zip`));
+            const manifest = await zipContents.files['manifest'].async('string');
+            expect(manifest).to.match(/build_version=\d{10}/);
+            expect(manifest).to.not.include('build_version=00001');
+            //the source manifest on disk is left untouched
+            expect(fsExtra.readFileSync(s`${rootDir}/manifest`, 'utf8')).to.include('build_version=00001');
+        });
+
         it('should return the default path when out is not specified', async () => {
             fsExtra.outputFileSync(s`${rootDir}/manifest`, 'title=Test');
 
@@ -2081,17 +2099,6 @@ describe('RokuDeploy', () => {
             expect(socket).to.be.instanceOf(RceSocket);
         });
 
-        it('resolves a registry device name through the constructor registry', () => {
-            const rd = new RokuDeploy({ devices: { tv: { host: '5.6.7.8' } } });
-            const socket = rd.createSocket({ device: 'tv', port: 8080 });
-            expect(socket['host']).to.equal('5.6.7.8');
-        });
-
-        it('resolves a registry device name through a per-call registry', () => {
-            const socket = rokuDeploy.createSocket({ device: 'tv', devices: { tv: { host: '5.6.7.8' } }, port: 8080 });
-            expect(socket['host']).to.equal('5.6.7.8');
-        });
-
         it('falls back to the constructor device', () => {
             const rd = new RokuDeploy({ device: { host: '9.9.9.9' } });
             expect(rd.createSocket({ port: 8085 })['host']).to.equal('9.9.9.9');
@@ -2103,10 +2110,6 @@ describe('RokuDeploy', () => {
 
         it('throws when no port is given', () => {
             expect(() => rokuDeploy.createSocket({ device: { host: '1.2.3.4' } } as any)).to.throw(`createSocket: missing required option 'port'`);
-        });
-
-        it('throws for an unknown registry name', () => {
-            expect(() => rokuDeploy.createSocket({ device: 'nope', port: 8085 })).to.throw(`Device 'nope' not found in devices registry`);
         });
     });
 
@@ -2725,7 +2728,7 @@ describe('RokuDeploy', () => {
         it('presses every key in order on a LAN device through HTTP ECP', async () => {
             const stub = sinon.stub(rokuDeploy as any, 'doPostRequest').resolves({ statusCode: 200, headers: {}, body: '' });
 
-            await rokuDeploy.sendKeySequence({ device: { host: '1.2.3.4' }, keys: ['Home', 'Up', 'Select'], keyDelayMs: 0 });
+            await rokuDeploy.sendKeySequence({ device: { host: '1.2.3.4' }, keys: ['Home', 'Up', 'Select'], keyDelay: 0 });
 
             expect(stub.getCalls().map((call) => call.args[0].url)).to.eql([
                 'http://1.2.3.4:8060/keypress/Home',
@@ -2740,7 +2743,7 @@ describe('RokuDeploy', () => {
             await rokuDeploy.sendKeySequence({
                 device: { instanceUrl: 'https://device.rce.roku.com/instance/abc', rceToken: 'secret' },
                 keys: ['Home', 'Up'],
-                keyDelayMs: 0
+                keyDelay: 0
             });
 
             expect(stub.getCalls().map((call) => call.args[0].url)).to.eql([
@@ -2754,7 +2757,7 @@ describe('RokuDeploy', () => {
             const stub = sinon.stub(rokuDeploy as any, 'doPostRequest').resolves({ statusCode: 403, headers: {}, body: '' });
 
             await expectThrowsAsync(
-                rokuDeploy.sendKeySequence({ device: { host: '1.2.3.4' }, keys: ['Home', 'Up'], keyDelayMs: 0 }),
+                rokuDeploy.sendKeySequence({ device: { host: '1.2.3.4' }, keys: ['Home', 'Up'], keyDelay: 0 }),
                 `Key press 'Home' (step 1 of 2) failed (status 403)`
             );
             //the second key was never sent
@@ -2765,12 +2768,12 @@ describe('RokuDeploy', () => {
             sinon.stub(rokuDeploy as any, 'doPostRequest').rejects(new Error('socket hang up'));
 
             await expectThrowsAsync(
-                rokuDeploy.sendKeySequence({ device: { host: '1.2.3.4' }, keys: ['Home'], keyDelayMs: 0 }),
+                rokuDeploy.sendKeySequence({ device: { host: '1.2.3.4' }, keys: ['Home'], keyDelay: 0 }),
                 `Key press 'Home' (step 1 of 1) failed: socket hang up`
             );
         });
 
-        it('waits the default 250ms between presses when no keyDelayMs is given', async () => {
+        it('waits the default 250ms between presses when no keyDelay is given', async () => {
             sinon.stub(rokuDeploy as any, 'doPostRequest').resolves({ statusCode: 200, headers: {}, body: '' });
             const sleepStub = sinon.stub(util, 'sleep').resolves();
 
@@ -2783,54 +2786,9 @@ describe('RokuDeploy', () => {
         it('continues the sequence when a press resolves without a status to check', async () => {
             const stub = sinon.stub(rokuDeploy as any, 'keyPress').resolves(undefined);
 
-            await rokuDeploy.sendKeySequence({ device: { host: '1.2.3.4' }, keys: ['Home', 'Up'], keyDelayMs: 0 });
+            await rokuDeploy.sendKeySequence({ device: { host: '1.2.3.4' }, keys: ['Home', 'Up'], keyDelay: 0 });
 
             expect(stub.callCount).to.equal(2);
-        });
-    });
-
-    describe('sendDeveloperSettingsCombo', () => {
-        it('POSTs to the instance api developer-settings-combo endpoint with the X-Authorization bearer header', async () => {
-            const stub = sinon.stub(rokuDeploy as any, 'doPostRequest').resolves({ statusCode: 200, headers: {}, body: '' });
-
-            await rokuDeploy.sendDeveloperSettingsCombo({ device: { instanceUrl: 'https://device.rce.roku.com/instance/abc', rceToken: 'secret' } });
-
-            expect(stub.getCall(0).args[0].url).to.equal('https://device.rce.roku.com/instance/abc/api/v0/xi/developer-settings-combo');
-            expect(stub.getCall(0).args[0].headers).to.eql({ 'X-Authorization': 'Bearer secret' });
-        });
-
-        it('throws for a local device', async () => {
-            await expectThrowsAsync(
-                rokuDeploy.sendDeveloperSettingsCombo({ device: { host: '1.2.3.4' } }),
-                'sendDeveloperSettingsCombo is only supported for RCE devices'
-            );
-        });
-
-        it('throws for an RCE device without any rceToken', async () => {
-            await expectThrowsAsync(
-                rokuDeploy.sendDeveloperSettingsCombo({ device: { instanceUrl: 'https://device.rce.roku.com/instance/abc' } }),
-                'An rceToken is required to reach the instance api on an RCE device'
-            );
-        });
-
-        it('falls back to the constructor default rceToken', async () => {
-            const rd = new RokuDeploy({ rceToken: 'default-token' });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ statusCode: 200, headers: {}, body: '' });
-
-            await rd.sendDeveloperSettingsCombo({ device: { instanceUrl: 'https://device.rce.roku.com/instance/abc' } });
-
-            expect(stub.getCall(0).args[0].headers).to.eql({ 'X-Authorization': 'Bearer default-token' });
-        });
-
-        it('honors an explicit timeout', async () => {
-            const stub = sinon.stub(rokuDeploy as any, 'doPostRequest').resolves({ statusCode: 200, headers: {}, body: '' });
-
-            await rokuDeploy.sendDeveloperSettingsCombo({
-                device: { instanceUrl: 'https://device.rce.roku.com/instance/abc', rceToken: 'secret' },
-                timeout: 1234
-            });
-
-            expect(stub.getCall(0).args[0].timeout).to.equal(1234);
         });
     });
 
@@ -3479,6 +3437,39 @@ describe('RokuDeploy', () => {
             }).then((result) => {
                 expect(result.message).to.equal('Successful sideload');
                 expect(stub.getCall(0).args[0].formData.remotedebug_connect_early).to.eql('1');
+            }, () => {
+                assert.fail('Should not have rejected the promise');
+            });
+        });
+
+        it('sends dev_autolaunch=0 when autoLaunch is false', () => {
+            const stub = mockDoPostRequest();
+
+            return rokuDeploy.sideload({
+                device: { host: '1.2.3.4' },
+                password: 'password',
+                zip: zipFile,
+                autoLaunch: false,
+                deleteDevChannel: false,
+                close: false
+            }).then(() => {
+                expect(stub.getCall(0).args[0].formData.dev_autolaunch).to.eql('0');
+            }, () => {
+                assert.fail('Should not have rejected the promise');
+            });
+        });
+
+        it('omits dev_autolaunch when autoLaunch is not false', () => {
+            const stub = mockDoPostRequest();
+
+            return rokuDeploy.sideload({
+                device: { host: '1.2.3.4' },
+                password: 'password',
+                zip: zipFile,
+                deleteDevChannel: false,
+                close: false
+            }).then(() => {
+                expect(stub.getCall(0).args[0].formData).to.not.haveOwnProperty('dev_autolaunch');
             }, () => {
                 assert.fail('Should not have rejected the promise');
             });
@@ -4878,6 +4869,21 @@ describe('RokuDeploy', () => {
     });
 
     describe('stage', () => {
+        it('throws a NoFilesStagedError that lists the files when nothing matches', async () => {
+            const proj = s`${tempDir}/proj`;
+            fsExtra.ensureDirSync(`${proj}/empty`);
+            let error: any;
+            try {
+                await rokuDeploy.stage({ cwd: proj, rootDir: 'empty', files: ['source/**/*.*', { src: 'manifest', dest: 'manifest' }] });
+            } catch (e) {
+                error = e;
+            }
+            expect(error).to.be.instanceOf(errors.NoFilesStagedError);
+            expect(error.code).to.equal('NO_FILES_STAGED');
+            expect(error.message).to.equal(`stage: no files matched in "${s`${proj}/empty`}" with files [source/**/*.*, {"src":"manifest","dest":"manifest"}]. Check rootDir and the files array.`);
+            expect(error.details).to.eql({ rootDir: s`${proj}/empty`, files: ['source/**/*.*', { src: 'manifest', dest: 'manifest' }] });
+        });
+
         it('should use outDir for staging folder', async () => {
             await rokuDeploy.stage({
                 files: [
@@ -4895,6 +4901,34 @@ describe('RokuDeploy', () => {
                 rootDir: rootDir
             });
             expectPathExists(`${tempDir}/custom-out-dir`);
+        });
+
+        it('rewrites the staged manifest build_version to a timestamp when incrementBuildNumber is true', async () => {
+            fsExtra.outputFileSync(s`${rootDir}/manifest`, 'title=Test\nbuild_version=00001');
+
+            await rokuDeploy.stage({ files: ['manifest'], rootDir: rootDir, out: `${tempDir}/staged`, incrementBuildNumber: true });
+
+            const staged = fsExtra.readFileSync(`${tempDir}/staged/manifest`, 'utf8');
+            expect(staged).to.match(/build_version=\d{10}/);
+            expect(staged).to.not.include('build_version=00001');
+            //the source manifest is left untouched
+            expect(fsExtra.readFileSync(s`${rootDir}/manifest`, 'utf8')).to.include('build_version=00001');
+        });
+
+        it('leaves the staged manifest unchanged when incrementBuildNumber is not set', async () => {
+            fsExtra.outputFileSync(s`${rootDir}/manifest`, 'title=Test\nbuild_version=00001');
+
+            await rokuDeploy.stage({ files: ['manifest'], rootDir: rootDir, out: `${tempDir}/staged` });
+
+            expect(fsExtra.readFileSync(`${tempDir}/staged/manifest`, 'utf8')).to.include('build_version=00001');
+        });
+
+        it('appends build_version when incrementBuildNumber is set but the manifest has none', async () => {
+            fsExtra.outputFileSync(s`${rootDir}/manifest`, 'title=Test');
+
+            await rokuDeploy.stage({ files: ['manifest'], rootDir: rootDir, out: `${tempDir}/staged`, incrementBuildNumber: true });
+
+            expect(fsExtra.readFileSync(`${tempDir}/staged/manifest`, 'utf8')).to.match(/build_version=\d{10}/);
         });
 
         it('handles old glob-style', async () => {
@@ -7102,147 +7136,9 @@ describe('RokuDeploy', () => {
     });
 
     describe('resolveDevice', () => {
-        it('resolves a name from a per-call devices registry (how the CLI passes config-file registries)', async () => {
-            //no constructor registry at all — the registry arrives with the call, like CLI config flow
-            const rd = new RokuDeploy();
-            sinon.stub(rd as any, 'doGetRequest').callsFake(() => {
-                let results = fakeHttpResponse(200, '<device-info><serial-number>SN123</serial-number></device-info>');
-                rd['checkRequest'](results);
-                return Promise.resolve(results);
-            });
-            const deviceInfo = await rd.getDeviceInfo({
-                device: 'office-tv',
-                devices: { 'office-tv': { host: '1.2.3.4' } }
-            });
-            expect(deviceInfo['serial-number']).to.eql('SN123');
+        it('returns an inline device config unchanged', () => {
+            expect(rokuDeploy['resolveDevice']({ host: '1.2.3.4' })).to.eql({ host: '1.2.3.4' });
         });
-
-        it('per-call registry wins over the constructor registry; constructor is the fallback', () => {
-            const rd = new RokuDeploy({
-                devices: { tv: { host: '9.9.9.9' }, den: { host: '8.8.8.8' } }
-            });
-            expect(rd['resolveDevice']('tv', { tv: { host: '1.1.1.1' } })).to.eql({ host: '1.1.1.1' });
-            //name missing from the per-call registry falls back to the constructor's
-            expect(rd['resolveDevice']('den', { tv: { host: '1.1.1.1' } })).to.eql({ host: '8.8.8.8' });
-        });
-
-        it('resolves a device from the devices registry by host', async () => {
-            const rd = new RokuDeploy({
-                devices: {
-                    'living-room': { host: '1.2.3.4' }
-                }
-            });
-            sinon.stub(rd as any, 'doGetRequest').callsFake((params) => {
-                let results = fakeHttpResponse(200, '<device-info><serial-number>SN123</serial-number></device-info>');
-                rd['checkRequest'](results);
-                return Promise.resolve(results);
-            });
-            const deviceInfo = await rd.getDeviceInfo({
-                device: 'living-room'
-            });
-            expect(deviceInfo['serial-number']).to.eql('SN123');
-        });
-
-        it('resolves a device from the devices registry by esn', async () => {
-            const rd = new RokuDeploy({
-                devices: {
-                    'cloud-device': { esn: 'ABC123' }
-                }
-            });
-            let ex;
-            try {
-                await rd.getDeviceInfo({
-                    device: 'cloud-device'
-                });
-            } catch (e) {
-                ex = e;
-            }
-            //the token-required error proves the registry entry resolved into the RCE path
-            expect(ex?.message).to.eql('An rceToken is required to reach ECP on an RCE device');
-        });
-
-        it('resolves a device from the devices registry by id', async () => {
-            const rd = new RokuDeploy({
-                devices: {
-                    'cloud-device': { id: 1 }
-                }
-            });
-            let ex;
-            try {
-                await rd.getDeviceInfo({
-                    device: 'cloud-device'
-                });
-            } catch (e) {
-                ex = e;
-            }
-            //the token-required error proves the registry entry resolved into the RCE path
-            expect(ex?.message).to.eql('An rceToken is required to reach ECP on an RCE device');
-        });
-
-        it('resolves a device from the devices registry by instanceUrl', async () => {
-            const rd = new RokuDeploy({
-                devices: {
-                    'cloud-device': { instanceUrl: 'https://example.com' }
-                }
-            });
-            let ex;
-            try {
-                await rd.getDeviceInfo({
-                    device: 'cloud-device'
-                });
-            } catch (e) {
-                ex = e;
-            }
-            //the token-required error proves the registry entry resolved into the RCE path
-            expect(ex?.message).to.eql('An rceToken is required to reach ECP on an RCE device');
-        });
-
-        it('throws when a registry entry has no valid identifier', async () => {
-            const rd = new RokuDeploy({
-                devices: {
-                    'bogus-device': {}
-                }
-            });
-            await expectThrowsAsync(async () => {
-                await rd.getDeviceInfo({
-                    device: 'bogus-device'
-                });
-            }, `Device registry entry 'bogus-device' must specify exactly one targeting identifier: host, esn, id, or instanceUrl`);
-        });
-
-        it('throws when a registry entry has multiple identifiers', async () => {
-            const rd = new RokuDeploy({
-                devices: {
-                    'ambiguous-device': { host: '1.2.3.4', esn: 'ABC123' } as any
-                }
-            });
-            await expectThrowsAsync(async () => {
-                await rd.getDeviceInfo({
-                    device: 'ambiguous-device'
-                });
-            }, `Device registry entry 'ambiguous-device' specifies multiple targeting identifiers (host, esn); exactly one of host, esn, id, or instanceUrl is allowed`);
-        });
-
-        it('throws when the device name is not found in the registry', async () => {
-            const rd = new RokuDeploy({
-                devices: {}
-            });
-            await expectThrowsAsync(async () => {
-                await rd.getDeviceInfo({
-                    device: 'does-not-exist'
-                });
-            }, `Device 'does-not-exist' not found in devices registry`);
-        });
-
-        it('throws when the device name is used but no devices registry was configured', async () => {
-            const rd = new RokuDeploy();
-            await expectThrowsAsync(async () => {
-                await rd.getDeviceInfo({
-                    device: 'does-not-exist'
-                });
-            }, `Device 'does-not-exist' not found in devices registry`);
-        });
-
         it('throws when an inline device config has no identifier', async () => {
             await expectThrowsAsync(async () => {
                 await rokuDeploy.getDeviceInfo({
@@ -7257,222 +7153,6 @@ describe('RokuDeploy', () => {
                     device: { host: '1.2.3.4', esn: 'ABC123' } as any
                 });
             }, 'Device config specifies multiple targeting identifiers (host, esn); exactly one of host, esn, id, or instanceUrl is allowed');
-        });
-    });
-
-    describe('devices registry per-device settings', () => {
-        it('uses the registry entry password when the call provides none', async () => {
-            const rd = new RokuDeploy({
-                password: 'root-pass',
-                devices: {
-                    'office-tv': { host: '1.2.3.4', password: 'entry-pass' }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel({ device: 'office-tv' } as any);
-            expect(stub.getCall(0).args[0].auth.password).to.equal('entry-pass');
-        });
-
-        it('call password overrides the registry entry password', async () => {
-            const rd = new RokuDeploy({
-                devices: {
-                    'office-tv': { host: '1.2.3.4', password: 'entry-pass' }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel({ device: 'office-tv', password: 'call-pass' });
-            expect(stub.getCall(0).args[0].auth.password).to.equal('call-pass');
-        });
-
-        it('falls back to the constructor password when the registry entry has none', async () => {
-            const rd = new RokuDeploy({
-                password: 'root-pass',
-                devices: {
-                    'office-tv': { host: '1.2.3.4' }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel({ device: 'office-tv' } as any);
-            expect(stub.getCall(0).args[0].auth.password).to.equal('root-pass');
-        });
-
-        it('uses the registry entry username and packagePort when the call provides none', async () => {
-            const rd = new RokuDeploy({
-                password: 'root-pass',
-                packagePort: 8080,
-                devices: {
-                    'office-tv': { host: '1.2.3.4', username: 'entry-user', packagePort: 8081 }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel({ device: 'office-tv' } as any);
-            expect(stub.getCall(0).args[0].auth.username).to.equal('entry-user');
-            expect(stub.getCall(0).args[0].url).to.include(':8081/');
-        });
-
-        it('uses the registry entry ecpPort when the call provides none', async () => {
-            const rd = new RokuDeploy({
-                ecpPort: 9000,
-                devices: {
-                    'office-tv': { host: '1.2.3.4', ecpPort: 9001 }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ statusCode: 200, headers: {}, body: '' });
-            await rd.keyPress({ device: 'office-tv', key: 'Home' });
-            expect(stub.getCall(0).args[0].url).to.include(':9001/');
-        });
-
-        it('call ecpPort overrides the registry entry ecpPort', async () => {
-            const rd = new RokuDeploy({
-                devices: {
-                    'office-tv': { host: '1.2.3.4', ecpPort: 9001 }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ statusCode: 200, headers: {}, body: '' });
-            await rd.keyPress({ device: 'office-tv', key: 'Home', ecpPort: 9999 });
-            expect(stub.getCall(0).args[0].url).to.include(':9999/');
-        });
-
-        it('falls back to the constructor ecpPort when the registry entry has none', async () => {
-            const rd = new RokuDeploy({
-                ecpPort: 9000,
-                devices: {
-                    'office-tv': { host: '1.2.3.4' }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ statusCode: 200, headers: {}, body: '' });
-            await rd.keyPress({ device: 'office-tv', key: 'Home' });
-            expect(stub.getCall(0).args[0].url).to.include(':9000/');
-        });
-
-        it('uses the registry entry timeout when the call provides none', async () => {
-            const rd = new RokuDeploy({
-                password: 'root-pass',
-                devices: {
-                    'office-tv': { host: '1.2.3.4', timeout: 1234 }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel({ device: 'office-tv' } as any);
-            expect(stub.getCall(0).args[0].timeout).to.equal(1234);
-        });
-
-        it('call timeout overrides the registry entry timeout', async () => {
-            const rd = new RokuDeploy({
-                password: 'root-pass',
-                devices: {
-                    'office-tv': { host: '1.2.3.4', timeout: 1234 }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel({ device: 'office-tv', timeout: 4321 } as any);
-            expect(stub.getCall(0).args[0].timeout).to.equal(4321);
-        });
-
-        it('applies registry entry settings when the device name comes from the constructor', async () => {
-            const rd = new RokuDeploy({
-                device: 'office-tv',
-                devices: {
-                    'office-tv': { host: '1.2.3.4', password: 'entry-pass' }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel();
-            expect(stub.getCall(0).args[0].auth.password).to.equal('entry-pass');
-        });
-
-        it('uses constructor settings unchanged for an entry with only targeting fields', async () => {
-            const rd = new RokuDeploy({
-                password: 'root-pass',
-                username: 'root-user',
-                packagePort: 8080,
-                devices: {
-                    'office-tv': { host: '1.2.3.4' }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel({ device: 'office-tv' } as any);
-            expect(stub.getCall(0).args[0].auth).to.eql({ username: 'root-user', password: 'root-pass' });
-            expect(stub.getCall(0).args[0].url).to.include(':8080/');
-        });
-
-        it('does not apply registry settings to an inline device config', async () => {
-            const rd = new RokuDeploy({
-                password: 'root-pass',
-                devices: {
-                    'office-tv': { host: '1.2.3.4', password: 'entry-pass' }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel({ device: { host: '1.2.3.4' } } as any);
-            expect(stub.getCall(0).args[0].auth.password).to.equal('root-pass');
-        });
-
-        it('still honors the registry entry rceToken alongside per-device settings', async () => {
-            const rd = new RokuDeploy({
-                devices: {
-                    'cloud-device': { instanceUrl: 'https://device.rce.roku.com/instance/abc', rceToken: 'secret', timeout: 1234 }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ statusCode: 200, headers: {}, body: '' });
-            await rd.keyPress({ device: 'cloud-device', key: 'Home' });
-            expect(stub.getCall(0).args[0].url).to.contain('/api/v0/input/keypress/Home');
-            expect(stub.getCall(0).args[0].headers).to.eql({ 'X-Authorization': 'Bearer secret' });
-            expect(stub.getCall(0).args[0].timeout).to.equal(1234);
-        });
-
-        it('uses settings from a per-call devices registry entry', async () => {
-            const rd = new RokuDeploy({
-                password: 'root-pass',
-                devices: {
-                    'office-tv': { host: '1.2.3.4', password: 'constructor-entry-pass' }
-                }
-            });
-            const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '', statusCode: 200, headers: {} });
-            await rd.deleteDevChannel({
-                device: 'office-tv',
-                devices: { 'office-tv': { host: '1.2.3.4', password: 'call-entry-pass' } }
-            } as any);
-            expect(stub.getCall(0).args[0].auth.password).to.equal('call-entry-pass');
-        });
-
-        describe('getDeviceSettings', () => {
-            const devices = {
-                'office-tv': { host: '1.2.3.4', rceToken: 'token', password: 'entry-pass', username: 'entry-user', packagePort: 8081, ecpPort: 9001, timeout: 1234 },
-                'bare-tv': { host: '5.6.7.8' }
-            };
-            const officeSettings = { password: 'entry-pass', username: 'entry-user', packagePort: 8081, ecpPort: 9001, timeout: 1234 };
-
-            it('returns only the settings fields of the registry entry the call targets', () => {
-                const rd = new RokuDeploy({ devices: devices });
-                expect((rd as any).getDeviceSettings({ device: 'office-tv' })).to.eql(officeSettings);
-            });
-
-            it('omits settings the entry does not define', () => {
-                const rd = new RokuDeploy({ devices: devices });
-                expect((rd as any).getDeviceSettings({ device: 'bare-tv' })).to.eql({});
-            });
-
-            it('falls back to the constructor device when the call names none', () => {
-                const rd = new RokuDeploy({ device: 'office-tv', devices: devices });
-                expect((rd as any).getDeviceSettings({})).to.eql(officeSettings);
-                expect((rd as any).getDeviceSettings(undefined)).to.eql(officeSettings);
-            });
-
-            it('returns nothing for an inline device config, no device, or an unknown name', () => {
-                const rd = new RokuDeploy({ devices: devices });
-                expect((rd as any).getDeviceSettings({ device: { host: '1.2.3.4', password: 'inline' } })).to.eql({});
-                expect((rd as any).getDeviceSettings(undefined)).to.eql({});
-                expect((rd as any).getDeviceSettings({ device: 'unknown' })).to.eql({});
-            });
-
-            it('prefers the per-call registry and falls back to the constructor registry by name', () => {
-                const rd = new RokuDeploy({ devices: devices });
-                const callDevices = { 'office-tv': { host: '1.2.3.4', password: 'call-entry-pass' } };
-                expect((rd as any).getDeviceSettings({ device: 'office-tv', devices: callDevices })).to.eql({ password: 'call-entry-pass' });
-                expect((rd as any).getDeviceSettings({ device: 'bare-tv', devices: callDevices })).to.eql({});
-                expect((rd as any).getDeviceSettings({ device: 'office-tv', devices: {} })).to.eql(officeSettings);
-            });
         });
     });
 
@@ -8059,8 +7739,6 @@ describe('RokuDeploy', () => {
 
         it('deletes the component library', async () => {
             options.failOnCompileError = true;
-            options.remoteDebug = true;
-            options.remoteDebugConnectEarly = true;
             const stub = mockDoPostRequest();
 
             await rokuDeploy.deleteComponentLibrary({
@@ -8409,7 +8087,7 @@ describe('RokuDeploy', () => {
             });
 
             describe('paths', () => {
-                const pathKeys = ['rootDir', 'stagingDir', 'stagingFolderPath', 'outDir', 'rekeySignedPackage', 'screenshotDir', 'project'];
+                const pathKeys = ['rootDir', 'stagingDir', 'stagingFolderPath', 'outDir', 'rekeySignedPackage', 'screenshotDir'];
 
                 it('resolves every relative path against the config file folder, not the caller cwd', () => {
                     const configPath = s`${tempDir}/nested/deeper/rokudeploy.json`;

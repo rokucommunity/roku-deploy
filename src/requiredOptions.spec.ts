@@ -31,8 +31,7 @@ const rows: Array<{ method: string; required: string[]; values: Record<string, a
     { method: 'keyDown', required: ['device', 'key'], values: { device: { host: '1.2.3.4' }, key: 'Home' } },
     { method: 'keyUp', required: ['device', 'key'], values: { device: { host: '1.2.3.4' }, key: 'Home' } },
     { method: 'sendText', required: ['device', 'text'], values: { device: { host: '1.2.3.4' }, text: 'hi' } },
-    { method: 'sendKeySequence', required: ['device', 'keys'], values: { device: { host: '1.2.3.4' }, keys: ['Home'], keyDelayMs: 0 } },
-    { method: 'sendDeveloperSettingsCombo', required: ['device'], values: { device: { instanceUrl: 'https://device.rce.roku.com/instance/abc', rceToken: 't' } } },
+    { method: 'sendKeySequence', required: ['device', 'keys'], values: { device: { host: '1.2.3.4' }, keys: ['Home'], keyDelay: 0 } },
     { method: 'launchApp', required: ['device', 'appId'], values: { device: { host: '1.2.3.4' }, appId: 'dev' } },
     { method: 'exitApp', required: ['device', 'appId'], values: { device: { host: '1.2.3.4' }, appId: 'dev' } },
     { method: 'closeChannel', required: ['device'], values: { device: { host: '1.2.3.4' } } },
@@ -55,8 +54,8 @@ const rows: Array<{ method: string; required: string[]; values: Record<string, a
 ];
 
 /**
- * Every public method that takes options validates them after merging the instance defaults, the device
- * registry and the per-call options, so the same error is raised no matter where a value was (not) supplied.
+ * Every public method that takes options validates them after merging the instance defaults and the
+ * per-call options, so the same error is raised no matter where a value was (not) supplied.
  */
 describe('required options', () => {
     const networkStubbed = new Error('network stubbed');

@@ -20,7 +20,7 @@ import { standardizePath as s, util } from './util';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
 import { SideloadCommand } from './commands/SideloadCommand';
-import { loadRokuDeployJson, normalizeCliArgs } from './commands/commandUtils';
+import { loadRokuDeployJson } from './commands/commandUtils';
 import { InitCommand, sampleConfigPath } from './commands/InitCommand';
 
 const sinon = createSandbox();
@@ -143,7 +143,6 @@ describe('cli', function cli() {
             password: '5536',
             pkg: `${tempDir}/testSignedPackage.pkg`,
             signingPassword: '12345',
-            rootDir: rootDir,
             devId: 'abcde'
         });
     });
@@ -182,13 +181,14 @@ describe('cli', function cli() {
             signingPassword: undefined
         });
 
+        //an unset signingPassword is dropped rather than passed as undefined
         expect(
             stub.getCall(0).args[0]
         ).to.deep.include({
             device: { host: '1.2.3.4' },
-            password: '5536',
-            signingPassword: undefined
+            password: '5536'
         });
+        expect(stub.getCall(0).args[0]).to.not.have.property('signingPassword');
     });
 
     it('Signs an existing package using the provided cwd', async () => {
@@ -329,11 +329,11 @@ describe('cli', function cli() {
             password: '5536'
         });
 
+        //getDevId is an ecp call, so it takes no password
         expect(
             stub.getCall(0).args[0]
         ).to.eql({
-            device: { host: '1.2.3.4' },
-            password: '5536'
+            device: { host: '1.2.3.4' }
         });
     });
 
@@ -604,7 +604,7 @@ describe('cli', function cli() {
         it('throws when neither deviceId nor esn is provided', async () => {
             await expectThrowsAsync(
                 new RceStopCommand().run({ cwd: tempDir, token: 'abc' }),
-                'A device is required. Pass --deviceId, --esn, or --device'
+                'A device is required. Pass --deviceId or --esn'
             );
         });
 
@@ -739,43 +739,6 @@ describe('cli', function cli() {
             expect(consoleOutput).to.include('pending');
         });
 
-        it('resolves the device from a --device registry name and takes the token from its entry', async () => {
-            fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, {
-                devices: {
-                    emu: { esn: 'X123', rceToken: 'entry-token' }
-                }
-            });
-            const findStub = sinon.stub(RceManagementClient.prototype, 'findDeviceByEsn').resolves(makeDevice({ id: 5 }));
-            const stopStub = sinon.stub(RceManagementClient.prototype, 'stopDevice').resolves(makeDevice({ status: 'pending' }));
-
-            //no --token and no root rceToken: the registry entry's rceToken is the only token available
-            await new RceStopCommand().run({
-                cwd: tempDir,
-                device: 'emu'
-            });
-
-            expect(findStub.getCall(0).args[0]).to.eql({ esn: 'X123' });
-            expect(stopStub.getCall(0).args[0]).to.eql({ deviceId: 5 });
-        });
-
-        it('throws when the --device registry name is unknown', async () => {
-            fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, {
-                rceToken: 'root-token',
-                devices: { emu: { esn: 'X123' } }
-            });
-            await expectThrowsAsync(
-                new RceStopCommand().run({ cwd: tempDir, device: 'nope' }),
-                `Device 'nope' was not found in the devices registry`
-            );
-        });
-
-        it('throws for a --device name when no devices registry exists at all', async () => {
-            await expectThrowsAsync(
-                new RceStopCommand().run({ cwd: tempDir, token: 'abc', device: 'nope' }),
-                `Device 'nope' was not found in the devices registry`
-            );
-        });
-
         it('throws for an inline root device config without an id or esn', async () => {
             fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, {
                 rceToken: 'root-token',
@@ -784,17 +747,6 @@ describe('cli', function cli() {
             await expectThrowsAsync(
                 new RceStopCommand().run({ cwd: tempDir }),
                 `Device '{"host":"1.2.3.4"}' is not an RCE device (needs an 'id' or 'esn')`
-            );
-        });
-
-        it('throws when the --device registry entry has no id or esn', async () => {
-            fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, {
-                rceToken: 'root-token',
-                devices: { tv: { host: '1.2.3.4' } }
-            });
-            await expectThrowsAsync(
-                new RceStopCommand().run({ cwd: tempDir, device: 'tv' }),
-                `Device 'tv' is not an RCE device (needs an 'id' or 'esn')`
             );
         });
 
@@ -812,14 +764,24 @@ describe('cli', function cli() {
                 expect(startStub.getCall(0).args[0].deviceId).to.equal(5);
             });
 
-            it('starts the --device registry entry, taking the token from that entry', async () => {
-                fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, { devices: { emu: { id: 7, rceToken: 'entry-token' } } });
+            it('starts the inline config device, taking the token from that device config', async () => {
+                fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, { device: { id: 7, rceToken: 'entry-token' } });
                 const getDeviceStub = sinon.stub(RceManagementClient.prototype, 'getDevice').resolves(makeDevice({ id: 7 }));
                 sinon.stub(RceManagementClient.prototype, 'startDevice').resolves(makeDevice({ status: 'pending' }));
 
-                await new RceStartCommand().run({ ...startArgs, device: 'emu' });
+                await new RceStartCommand().run({ ...startArgs });
 
                 expect(getDeviceStub.getCall(0).args[0]).to.eql({ deviceId: 7 });
+            });
+
+            it('resolves the inline config device addressed by esn', async () => {
+                fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, { rceToken: 'root-token', device: { esn: 'X123' } });
+                const findStub = sinon.stub(RceManagementClient.prototype, 'findDeviceByEsn').resolves(makeDevice({ id: 9 }));
+                sinon.stub(RceManagementClient.prototype, 'startDevice').resolves(makeDevice({ status: 'pending' }));
+
+                await new RceStartCommand().run({ ...startArgs });
+
+                expect(findStub.getCall(0).args[0]).to.eql({ esn: 'X123' });
             });
 
             it('falls back to the config file device and root rceToken', async () => {
@@ -844,8 +806,7 @@ describe('cli', function cli() {
         it('ignores the config file device when --esn picks the device', async () => {
             fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, {
                 rceToken: 'root-token',
-                device: 'emu',
-                devices: { emu: { esn: 'OTHER' } }
+                device: { esn: 'OTHER' }
             });
             const findStub = sinon.stub(RceManagementClient.prototype, 'findDeviceByEsn').resolves(makeDevice({ id: 5 }));
             sinon.stub(RceManagementClient.prototype, 'stopDevice').resolves(makeDevice({ status: 'pending' }));
@@ -1038,10 +999,15 @@ describe('cli', function cli() {
                 await new CreateSignedPackageCommand().run({ cwd: tempDir, host: '1.2.3.4', password: 'aaaa', rekey: true, sideload: true, dir: rootDir, appTitle: 'App', appVersion: '1.0' });
                 sinon.assert.callOrder(rekeyStub, sideloadStub, squashStub, packageStub);
 
-                //every step gets the cli args
+                //every step gets the cli device and password
                 for (const stub of [rekeyStub, sideloadStub, squashStub, packageStub]) {
-                    expect(stub.getCall(0).args[0]).to.deep.include({ cwd: tempDir, device: { host: '1.2.3.4' }, password: 'aaaa' });
+                    expect(stub.getCall(0).args[0]).to.deep.include({ device: { host: '1.2.3.4' }, password: 'aaaa' });
                 }
+                //the steps that take cwd get it; squash (BaseRequestOptions) takes none
+                for (const stub of [rekeyStub, sideloadStub, packageStub]) {
+                    expect(stub.getCall(0).args[0].cwd).to.equal(tempDir);
+                }
+                expect(squashStub.getCall(0).args[0].cwd).to.be.undefined;
                 //but only the config options that step maps
                 expect(rekeyStub.getCall(0).args[0]).to.deep.include({ pkg: s`${tempDir}/k.pkg`, signingPassword: 'sp' });
                 expect(rekeyStub.getCall(0).args[0].appType).to.be.undefined;
@@ -1116,19 +1082,7 @@ describe('cli', function cli() {
     });
 
     describe('CLI flag names that differ from the library options', () => {
-        it('maps --host to an inline device config', () => {
-            const options = normalizeCliArgs({ cwd: tempDir, host: '1.2.3.4', password: 'aaaa' }, {});
-            expect(options).to.eql({ cwd: tempDir, device: { host: '1.2.3.4' }, password: 'aaaa' });
-        });
-
-        it('passes every other arg through as-is', () => {
-            const options = normalizeCliArgs({ packagePort: 81, pkg: 'k.pkg', appTitle: 'My App', rekey: true }, {});
-            expect(options).to.eql({ packagePort: 81, pkg: 'k.pkg', appTitle: 'My App', rekey: true });
-        });
-
         it('drops undefined values so they cannot override a rokudeploy.json value', async () => {
-            expect(normalizeCliArgs({ password: undefined, packagePort: 81 }, {})).to.eql({ packagePort: 81 });
-
             fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, { host: '1.2.3.4', password: 'from-config' });
             const stub = sinon.stub(rokuDeploy, 'deleteDevChannel').resolves({} as any);
             await new DeleteDevChannelCommand().run({ cwd: tempDir, password: undefined });
@@ -1137,8 +1091,7 @@ describe('cli', function cli() {
 
         it('lets --host win over the config file device', async () => {
             fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, {
-                device: 'office-tv',
-                devices: { 'office-tv': { host: '9.9.9.9' } }
+                device: { host: '9.9.9.9' }
             });
             const stub = sinon.stub(rokuDeploy, 'getDevId').resolves({ devId: '' });
             sinon.stub(console, 'log');
@@ -1152,36 +1105,6 @@ describe('cli', function cli() {
             sinon.stub(console, 'log');
             await new GetDevIdCommand().run({ cwd: tempDir });
             expect(stub.getCall(0).args[0].device).to.eql({ host: '9.9.9.9' });
-        });
-
-        it('maps --esn to an inline RCE device config carrying --rceToken', () => {
-            const options = normalizeCliArgs({ esn: 'X123', rceToken: 'abc' }, {});
-            expect(options).to.eql({ device: { esn: 'X123', rceToken: 'abc' } });
-        });
-
-        it('maps --instanceUrl to an inline RCE device config carrying --rceToken', () => {
-            const options = normalizeCliArgs({ instanceUrl: 'http://1.2.3.4', rceToken: 'abc' }, {});
-            expect(options).to.eql({ device: { instanceUrl: 'http://1.2.3.4', rceToken: 'abc' } });
-        });
-
-        it('falls back to the config file rceToken for an --esn device', () => {
-            const options = normalizeCliArgs({ esn: 'X123' }, { rceToken: 'from-config' });
-            expect(options.device).to.eql({ esn: 'X123', rceToken: 'from-config' });
-        });
-
-        it('leaves the device token off when neither --rceToken nor a config rceToken exists', () => {
-            const options = normalizeCliArgs({ esn: 'X123' }, {});
-            expect(options.device).to.eql({ esn: 'X123' });
-        });
-
-        it('leaves the device token off an --instanceUrl device when no token is available', () => {
-            const options = normalizeCliArgs({ instanceUrl: 'http://1.2.3.4' }, {});
-            expect(options.device).to.eql({ instanceUrl: 'http://1.2.3.4' });
-        });
-
-        it('does not attach --rceToken to a --host device', () => {
-            const options = normalizeCliArgs({ host: '1.2.3.4', rceToken: 'abc' }, {});
-            expect(options).to.eql({ device: { host: '1.2.3.4' } });
         });
 
         it('rejects more than one device address flag at parse time', () => {
@@ -1319,8 +1242,8 @@ describe('cli', function cli() {
             expect(options.device).to.eql({ host: '1.2.3.4' });
         });
 
-        it('leaves unset config values off entirely, so they cannot mask a registry entry setting', async () => {
-            fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, { device: 'tv', devices: { tv: { host: '1.2.3.4', password: 'entry-pass' } } });
+        it('leaves unset config values off entirely, so they cannot mask a constructor setting', async () => {
+            fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, { device: { host: '1.2.3.4' } });
             const stub = sinon.stub(rokuDeploy, 'deleteDevChannel').resolves({} as any);
 
             await new DeleteDevChannelCommand().run({ cwd: tempDir });
@@ -1390,23 +1313,6 @@ describe('cli', function cli() {
             expect(output).to.not.include('Using config');
         });
 
-        it('resolves a registry device name from the config file (the CLI has no constructor registry)', async () => {
-            fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, {
-                device: 'office-tv',
-                password: 'aaaa',
-                devices: {
-                    'office-tv': { host: '1.2.3.4' }
-                }
-            });
-            const stub = sinon.stub(rokuDeploy, 'captureScreenshot').resolves({ buffer: Buffer.from(''), format: 'jpg' as const, filePath: '' });
-
-            await new CaptureScreenshotCommand().run({ cwd: tempDir });
-
-            const options = stub.getCall(0).args[0] as any;
-            expect(options.device).to.equal('office-tv');
-            expect(options.devices['office-tv']).to.eql({ host: '1.2.3.4' });
-        });
-
         it('loads the file named by --config instead of cwd/rokudeploy.json', async () => {
             fsExtra.outputJsonSync(`${tempDir}/elsewhere/deploy-config.json`, {
                 password: 'from-custom'
@@ -1448,7 +1354,7 @@ describe('cli', function cli() {
         });
 
         it('works for nested commands', () => {
-            fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, { device: 'emu', rceToken: 'tok' });
+            fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, { device: { esn: 'X123' }, rceToken: 'tok' });
             expect(help('rce start --help')).to.include('Using values from config: device');
         });
 

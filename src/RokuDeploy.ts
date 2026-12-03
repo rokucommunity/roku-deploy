@@ -20,14 +20,15 @@ import {
     UnparsableDeviceResponseError,
     UnsupportedFirmwareVersionError,
     UpdateCheckRequiredError,
-    MissingRequiredOptionError
+    MissingRequiredOptionError,
+    NoFilesStagedError
 } from './Errors';
 import type { HttpDetails, RokuDeployError } from './Errors';
 import * as xml2js from 'xml2js';
 import { parse as parseJsonc, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import { util } from './util';
-import type { DeviceRegistryEntry, DeviceRegistrySettings, FileEntry, RokuDeployConstructorOptions, RokuDeployOptions } from './RokuDeployOptions';
-import { isLocalDeviceConfig, isRceDeviceConfig, isRceDeviceConfigByEsn, isRceDeviceConfigById, isRceDeviceConfigByUrl, validateDeviceConfig } from './DeviceConfig';
+import type { FileEntry, RokuDeployConstructorOptions, RokuDeployOptions } from './RokuDeployOptions';
+import { isLocalDeviceConfig, isRceDeviceConfig, isRceDeviceConfigById, isRceDeviceConfigByUrl, validateDeviceConfig } from './DeviceConfig';
 import type { DeviceConfig, DeviceOption, RceDeviceConfig } from './DeviceConfig';
 import { RceManagementClient } from './RceManagementClient';
 import { logger } from '@rokucommunity/logger';
@@ -35,7 +36,7 @@ import { createRokuDeploySocket } from './RokuDeploySocket';
 import type { RokuDeploySocket } from './RokuDeploySocket';
 import type { DeviceInfo, DeviceInfoRaw } from './DeviceInfo';
 import * as semver from 'semver';
-import { formatTimestampForScreenshot } from './dateUtils';
+import { formatTimestampForPackage, formatTimestampForScreenshot } from './dateUtils';
 import * as WebSocket from 'ws';
 
 /**
@@ -138,6 +139,9 @@ export class RokuDeploy {
         }
 
         let fileObjects = await this.resolveFilesArray({ files: files, rootDir: rootDir });
+        if (fileObjects.length === 0) {
+            throw this.buildNoFilesStagedError(rootDir, files);
+        }
         await Promise.all(fileObjects.map(async (fileObject) => {
             let destFilePath = util.standardizePath(`${out}/${fileObject.dest}`);
 
@@ -152,8 +156,22 @@ export class RokuDeploy {
                 });
             }, 10);
         }));
+        if (options.incrementBuildNumber) {
+            await this.incrementManifestBuildNumber(util.standardizePath(`${out}/manifest`));
+        }
         this.logger.info('Relevant files copied to:', out);
         return { stagingDir: out };
+    }
+
+    /**
+     * Explain an empty staging run: the files array is listed so a bad pattern or wrong rootDir is visible.
+     */
+    private buildNoFilesStagedError(rootDir: string, files: FileEntry[]): NoFilesStagedError {
+        const shownFiles = files.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(', ');
+        return new NoFilesStagedError(
+            `stage: no files matched in "${rootDir}" with files [${shownFiles}]. Check rootDir and the files array.`,
+            { rootDir: rootDir, files: files }
+        );
     }
 
     /**
@@ -191,7 +209,7 @@ export class RokuDeploy {
         }
 
         //create a zip of the folder
-        await this.makeZip(dir, out, files);
+        await this.makeZip(dir, out, files, options.incrementBuildNumber);
         this.logger.info('Zip created at:', out);
         return { zipPath: out };
     }
@@ -203,7 +221,7 @@ export class RokuDeploy {
      * @public
      */
     public async sideload(options: SideloadOptions): Promise<SideloadResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as SideloadOptions;
+        options = { ...this.options, ...options } as SideloadOptions;
         this.logger.info('Beginning to sideload package');
         //a zip is the preferred input; a dir stands in for it (the folder is zipped first)
         this.checkRequiredOptions(options, ['device', 'password', ...(options.dir ? [] : ['zip' as const])], RokuDeploy.prototype.sideload.name);
@@ -211,7 +229,7 @@ export class RokuDeploy {
         this.validateTimeout(options.timeout);
         this.validateEnum(options.appType, 'appType', ['channel', 'dcl'] as const);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         const cwd = options.cwd ?? process.cwd();
         // Set defaults
@@ -232,7 +250,7 @@ export class RokuDeploy {
         } else {
             // Generate zip from directory to a temp location
             zipFilePath = path.resolve(cwd, RokuDeploy.defaults.outDir, RokuDeploy.defaults.outFile);
-            await this.zip({ dir: path.resolve(cwd, options.dir), out: zipFilePath, cwd: cwd });
+            await this.zip({ dir: path.resolve(cwd, options.dir), out: zipFilePath, cwd: cwd, incrementBuildNumber: options.incrementBuildNumber });
             deleteZipAfterSideload = true;
         }
 
@@ -281,6 +299,11 @@ export class RokuDeploy {
                     //attach the remotedebug_connect_early if present
                     if (options.remoteDebugConnectEarly) {
                         requestOptions.formData = { ...requestOptions.formData, 'remotedebug_connect_early': '1' };
+                    }
+
+                    //autoLaunch is on by default on the device; send dev_autolaunch=0 to suppress the post-install launch
+                    if (options.autoLaunch === false) {
+                        requestOptions.formData = { ...requestOptions.formData, 'dev_autolaunch': '0' };
                     }
 
                     //apply any supplied formData overrides
@@ -384,12 +407,12 @@ export class RokuDeploy {
      * @public
      */
     public async convertToSquashfs(options: ConvertToSquashfsOptions): Promise<ConvertToSquashfsResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as ConvertToSquashfsOptions;
+        options = { ...this.options, ...options } as ConvertToSquashfsOptions;
         this.checkRequiredOptions(options, ['device', 'password'], RokuDeploy.prototype.convertToSquashfs.name);
         this.validatePort(options.packagePort, 'packagePort');
         this.validateTimeout(options.timeout);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         let squashfsConfirmedAfterInvalidResponse = false;
         const results = await this.withRceInstanceUrlRetry(deviceConfig, async () => {
@@ -434,13 +457,13 @@ export class RokuDeploy {
      * @public
      */
     public async createSignedPackage(options: CreateSignedPackageOptions): Promise<CreateSignedPackageResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as CreateSignedPackageOptions;
+        options = { ...this.options, ...options } as CreateSignedPackageOptions;
         this.logger.info('Creating signed package');
         this.checkRequiredOptions(options, ['device', 'password', 'signingPassword'], RokuDeploy.prototype.createSignedPackage.name);
         this.validatePort(options.packagePort, 'packagePort');
         this.validateTimeout(options.timeout);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         const cwd = options.cwd ?? process.cwd();
 
@@ -530,12 +553,12 @@ export class RokuDeploy {
      * @public
      */
     public async rekeyDevice(options: RekeyDeviceOptions) {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as RekeyDeviceOptions;
+        options = { ...this.options, ...options } as RekeyDeviceOptions;
         this.checkRequiredOptions(options, ['device', 'password', 'pkg', 'signingPassword'], RokuDeploy.prototype.rekeyDevice.name);
         this.validatePort(options.packagePort, 'packagePort');
         this.validateTimeout(options.timeout);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         const cwd = path.resolve(process.cwd(), options.cwd ?? '.');
 
@@ -610,7 +633,7 @@ export class RokuDeploy {
      * @public
      */
     public async getDeviceInfo(options: GetDeviceInfoOptions) {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as GetDeviceInfoOptions;
+        options = { ...this.options, ...options } as GetDeviceInfoOptions;
         this.checkRequiredOptions(options, ['device'], RokuDeploy.prototype.getDeviceInfo.name);
 
         let result: EcpResult;
@@ -619,7 +642,6 @@ export class RokuDeploy {
                 device: options.device,
                 route: 'query/device-info',
                 verify: true,
-                devices: options.devices,
                 ecpPort: options.ecpPort,
                 timeout: options.timeout ?? RokuDeploy.timeouts.quick
             });
@@ -674,7 +696,7 @@ export class RokuDeploy {
      * @public
      */
     public async getEcpNetworkAccessMode(options: GetDeviceInfoOptions): Promise<EcpNetworkAccessMode> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as GetDeviceInfoOptions;
+        options = { ...this.options, ...options } as GetDeviceInfoOptions;
         this.checkRequiredOptions(options, ['device'], RokuDeploy.prototype.getEcpNetworkAccessMode.name);
         try {
             const deviceInfo = await this.getDeviceInfo(options);
@@ -694,7 +716,7 @@ export class RokuDeploy {
      * @public
      */
     public async getDevId(options?: GetDevIdOptions): Promise<GetDevIdResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as GetDevIdOptions;
+        options = { ...this.options, ...options } as GetDevIdOptions;
         this.checkRequiredOptions(options, ['device'], RokuDeploy.prototype.getDevId.name);
         const deviceInfo = await this.getDeviceInfo(options);
         this.logger.debug('Found dev id:', deviceInfo['keyed-developer-id']);
@@ -710,12 +732,12 @@ export class RokuDeploy {
      * @public
      */
     public async captureScreenshot(options: CaptureScreenshotOptions): Promise<CaptureScreenshotResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as CaptureScreenshotOptions;
+        options = { ...this.options, ...options } as CaptureScreenshotOptions;
         this.checkRequiredOptions(options, ['device', 'password'], RokuDeploy.prototype.captureScreenshot.name);
         this.validatePort(options.packagePort, 'packagePort');
         this.validateTimeout(options.timeout);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         // Ask for the device to make an image
         let createScreenshotResult = await this.withRceInstanceUrlRetry(deviceConfig, async () => {
@@ -788,10 +810,10 @@ export class RokuDeploy {
      * @public
      */
     public async rebootDevice(options: RebootDeviceOptions): Promise<RebootDeviceResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as RebootDeviceOptions;
+        options = { ...this.options, ...options } as RebootDeviceOptions;
         this.checkRequiredOptions(options, ['device', 'password'], RokuDeploy.prototype.rebootDevice.name);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         // Get device info to check software version
         const deviceInfo = await this.getDeviceInfo(options);
@@ -825,10 +847,10 @@ export class RokuDeploy {
      * @public
      */
     public async checkForUpdate(options: CheckForUpdateOptions): Promise<CheckForUpdateResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as CheckForUpdateOptions;
+        options = { ...this.options, ...options } as CheckForUpdateOptions;
         this.checkRequiredOptions(options, ['device', 'password'], RokuDeploy.prototype.checkForUpdate.name);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         // Get device info to check software version
         const deviceInfo = await this.getDeviceInfo(options);
@@ -865,10 +887,10 @@ export class RokuDeploy {
      * @public
      */
     public async validateDeveloperPassword(options: ValidateDeveloperPasswordOptions): Promise<boolean> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as ValidateDeveloperPasswordOptions;
+        options = { ...this.options, ...options } as ValidateDeveloperPasswordOptions;
         this.checkRequiredOptions(options, ['device', 'password'], RokuDeploy.prototype.validateDeveloperPassword.name);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         const username = options.username ?? 'rokudev';
         const port = options.port ?? 80;
@@ -936,12 +958,12 @@ export class RokuDeploy {
      * @public
      */
     public async sendEcpRequest(options: SendEcpRequestOptions): Promise<EcpResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as SendEcpRequestOptions;
+        options = { ...this.options, ...options } as SendEcpRequestOptions;
         this.checkRequiredOptions(options, ['device', 'route'], RokuDeploy.prototype.sendEcpRequest.name);
         this.validatePort(options.ecpPort, 'ecpPort');
         this.validateTimeout(options.timeout);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
         const timeout = options.timeout ?? RokuDeploy.timeouts.quick;
         const ecpPort = options.ecpPort ?? RokuDeploy.defaults.ecpPort;
 
@@ -1088,7 +1110,7 @@ export class RokuDeploy {
      * @public
      */
     public async keyPress(options: KeyPressOptions) {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as KeyPressOptions;
+        options = { ...this.options, ...options } as KeyPressOptions;
         this.checkRequiredOptions(options, ['device', 'key'], RokuDeploy.prototype.keyPress.name);
         return this.sendKeyEvent({
             ...options,
@@ -1103,7 +1125,7 @@ export class RokuDeploy {
      * @public
      */
     public async keyDown(options: KeyDownOptions) {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as KeyDownOptions;
+        options = { ...this.options, ...options } as KeyDownOptions;
         this.checkRequiredOptions(options, ['device', 'key'], RokuDeploy.prototype.keyDown.name);
         return this.sendKeyEvent({
             ...options,
@@ -1117,7 +1139,7 @@ export class RokuDeploy {
      * @public
      */
     public async keyUp(options: KeyUpOptions) {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as KeyUpOptions;
+        options = { ...this.options, ...options } as KeyUpOptions;
         this.checkRequiredOptions(options, ['device', 'key'], RokuDeploy.prototype.keyUp.name);
         return this.sendKeyEvent({
             ...options,
@@ -1131,7 +1153,7 @@ export class RokuDeploy {
      * @public
      */
     public async sendText(options: SendTextOptions) {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as SendTextOptions;
+        options = { ...this.options, ...options } as SendTextOptions;
         this.checkRequiredOptions(options, ['device', 'text'], RokuDeploy.prototype.sendText.name);
         for (const char of options.text) {
             await this.sendKeyEvent({
@@ -1143,22 +1165,22 @@ export class RokuDeploy {
     }
 
     /**
-     * Press a sequence of remote keys, in order, waiting for each press's response plus `keyDelayMs`
+     * Press a sequence of remote keys, in order, waiting for each press's response plus `keyDelay`
      * so on-screen navigation keeps up. The first failed press throws with the failing key and step.
      * @public
      */
     public async sendKeySequence(options: SendKeySequenceOptions): Promise<void> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as SendKeySequenceOptions;
+        options = { ...this.options, ...options } as SendKeySequenceOptions;
         this.checkRequiredOptions(options, ['device', 'keys'], RokuDeploy.prototype.sendKeySequence.name);
-        const keyDelayMs = options.keyDelayMs ?? 250;
+        const keyDelay = options.keyDelay ?? 250;
         for (let stepIndex = 0; stepIndex < options.keys.length; stepIndex++) {
-            if (stepIndex > 0 && keyDelayMs > 0) {
-                await util.sleep(keyDelayMs);
+            if (stepIndex > 0 && keyDelay > 0) {
+                await util.sleep(keyDelay);
             }
             const key = options.keys[stepIndex];
             let result: EcpResult;
             try {
-                result = await this.keyPress({ device: options.device, devices: options.devices, key: key, ecpPort: options.ecpPort, timeout: options.timeout });
+                result = await this.keyPress({ device: options.device, key: key, ecpPort: options.ecpPort, timeout: options.timeout });
             } catch (error) {
                 throw new Error(`Key press '${key}' (step ${stepIndex + 1} of ${options.keys.length}) failed: ${(error as Error).message}`);
             }
@@ -1169,40 +1191,12 @@ export class RokuDeploy {
     }
 
     /**
-     * Enter the developer-settings key combo on a Roku Cloud Emulator device, causing it to show
-     * the on-screen developer setup wizard for the user to complete (this call only triggers that
-     * screen, it does not finish the setup). Local devices are not supported — the combo endpoint
-     * only exists on the RCE instance api.
-     * @public
-     */
-    public async sendDeveloperSettingsCombo(options: SendDeveloperSettingsComboOptions): Promise<void> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as SendDeveloperSettingsComboOptions;
-        this.checkRequiredOptions(options, ['device'], RokuDeploy.prototype.sendDeveloperSettingsCombo.name);
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
-        if (!isRceDeviceConfig(deviceConfig)) {
-            throw new Error('sendDeveloperSettingsCombo is only supported for RCE devices');
-        }
-        const rceToken = this.getRceToken(deviceConfig);
-        if (!rceToken) {
-            throw new Error('An rceToken is required to reach the instance api on an RCE device');
-        }
-        await this.withRceInstanceUrlRetry(deviceConfig, async () => {
-            const instanceUrl = await this.getRceInstanceUrl(deviceConfig);
-            return this.doPostRequest({
-                url: `${instanceUrl}/api/v0/xi/developer-settings-combo`,
-                timeout: options.timeout ?? RokuDeploy.timeouts.quick,
-                headers: this.buildRceAuthHeaders(rceToken)
-            }, true);
-        });
-    }
-
-    /**
      * Launch a channel on the device (the ECP `launch/{appId}` endpoint).
      * @param options
      * @public
      */
     public async launchApp(options: LaunchAppOptions): Promise<void> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as LaunchAppOptions;
+        options = { ...this.options, ...options } as LaunchAppOptions;
         this.checkRequiredOptions(options, ['device', 'appId'], RokuDeploy.prototype.launchApp.name);
 
         const queryString = this.buildLaunchQueryString(options);
@@ -1211,7 +1205,6 @@ export class RokuDeploy {
             route: `launch/${encodeURIComponent(options.appId)}${queryString}`,
             method: 'POST',
             verify: true,
-            devices: options.devices,
             ecpPort: options.ecpPort,
             timeout: options.timeout
         });
@@ -1223,7 +1216,7 @@ export class RokuDeploy {
      * @public
      */
     public async exitApp(options: ExitAppOptions): Promise<void> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as ExitAppOptions;
+        options = { ...this.options, ...options } as ExitAppOptions;
         this.checkRequiredOptions(options, ['device', 'appId'], RokuDeploy.prototype.exitApp.name);
 
         const forceSegment = options.force ? '/true' : '';
@@ -1231,7 +1224,6 @@ export class RokuDeploy {
             device: options.device,
             route: `exit-app/${encodeURIComponent(options.appId)}${forceSegment}`,
             method: 'POST',
-            devices: options.devices,
             ecpPort: options.ecpPort,
             timeout: options.timeout
         });
@@ -1252,7 +1244,7 @@ export class RokuDeploy {
      * @public
      */
     public async closeChannel(options: CloseChannelOptions) {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as CloseChannelOptions;
+        options = { ...this.options, ...options } as CloseChannelOptions;
         this.checkRequiredOptions(options, ['device'], RokuDeploy.prototype.closeChannel.name);
         // TODO: After 13.0 releases, add check for ECP close-app support, and use that twice to kill instant resume if available
         await this.sendKeyEvent({
@@ -1268,7 +1260,7 @@ export class RokuDeploy {
      * @public
      */
     public async getApps(options: GetAppsOptions): Promise<RokuAppDescriptor[]> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as GetAppsOptions;
+        options = { ...this.options, ...options } as GetAppsOptions;
         this.checkRequiredOptions(options, ['device'], RokuDeploy.prototype.getApps.name);
 
         let result: EcpResult;
@@ -1276,7 +1268,6 @@ export class RokuDeploy {
         try {
             result = await this.sendEcpRequest({
                 device: options.device,
-                devices: options.devices,
                 route: 'query/apps',
                 ecpPort: options.ecpPort,
                 timeout: options.timeout
@@ -1314,7 +1305,7 @@ export class RokuDeploy {
      * @public
      */
     public async getActiveApp(options: GetActiveAppOptions): Promise<RokuActiveApp> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as GetActiveAppOptions;
+        options = { ...this.options, ...options } as GetActiveAppOptions;
         this.checkRequiredOptions(options, ['device'], RokuDeploy.prototype.getActiveApp.name);
 
         let result: EcpResult;
@@ -1322,7 +1313,6 @@ export class RokuDeploy {
         try {
             result = await this.sendEcpRequest({
                 device: options.device,
-                devices: options.devices,
                 route: 'query/active-app',
                 ecpPort: options.ecpPort,
                 timeout: options.timeout
@@ -1351,12 +1341,11 @@ export class RokuDeploy {
      * @public
      */
     public async getRegistry(options: GetRegistryOptions): Promise<RokuRegistry> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as GetRegistryOptions;
+        options = { ...this.options, ...options } as GetRegistryOptions;
         this.checkRequiredOptions(options, ['device', 'appId'], RokuDeploy.prototype.getRegistry.name);
 
         const result = await this.sendEcpRequest({
             device: options.device,
-            devices: options.devices,
             route: `query/registry/${encodeURIComponent(options.appId)}`,
             ecpPort: options.ecpPort,
             timeout: options.timeout
@@ -1393,12 +1382,11 @@ export class RokuDeploy {
      * @public
      */
     public async getAppState(options: GetAppStateOptions): Promise<RokuAppState> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as GetAppStateOptions;
+        options = { ...this.options, ...options } as GetAppStateOptions;
         this.checkRequiredOptions(options, ['device', 'appId'], RokuDeploy.prototype.getAppState.name);
 
         const result = await this.sendEcpRequest({
             device: options.device,
-            devices: options.devices,
             route: `query/app-state/${encodeURIComponent(options.appId)}`,
             ecpPort: options.ecpPort,
             timeout: options.timeout
@@ -1424,12 +1412,11 @@ export class RokuDeploy {
      * @public
      */
     public async getRendezvousTracking(options: GetRendezvousTrackingOptions): Promise<RokuRendezvous> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as GetRendezvousTrackingOptions;
+        options = { ...this.options, ...options } as GetRendezvousTrackingOptions;
         this.checkRequiredOptions(options, ['device'], RokuDeploy.prototype.getRendezvousTracking.name);
 
         const result = await this.sendEcpRequest({
             device: options.device,
-            devices: options.devices,
             route: 'query/sgrendezvous',
             ecpPort: options.ecpPort,
             timeout: options.timeout
@@ -1456,14 +1443,13 @@ export class RokuDeploy {
      * @public
      */
     public async setRendezvousTracking(options: SetRendezvousTrackingOptions): Promise<boolean> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as SetRendezvousTrackingOptions;
+        options = { ...this.options, ...options } as SetRendezvousTrackingOptions;
         this.checkRequiredOptions(options, ['device', 'enabled'], RokuDeploy.prototype.setRendezvousTracking.name);
 
         const result = await this.sendEcpRequest({
             device: options.device,
             route: `sgrendezvous/${options.enabled ? 'track' : 'untrack'}`,
             method: 'POST',
-            devices: options.devices,
             ecpPort: options.ecpPort,
             timeout: options.timeout
         });
@@ -1542,13 +1528,13 @@ export class RokuDeploy {
      * @public
      */
     public async deleteDevChannel(options?: DeleteDevChannelOptions): Promise<DeleteDevChannelResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as DeleteDevChannelOptions;
+        options = { ...this.options, ...options } as DeleteDevChannelOptions;
         this.logger.info('Deleting dev channel...');
         this.checkRequiredOptions(options, ['device', 'password'], RokuDeploy.prototype.deleteDevChannel.name);
         this.validatePort(options.packagePort, 'packagePort');
         this.validateTimeout(options.timeout);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         const response = await this.withRceInstanceUrlRetry(deviceConfig, async () => {
             let deleteOptions = await this.generateBaseRequestOptions('plugin_install', deviceConfig, options);
@@ -1567,10 +1553,10 @@ export class RokuDeploy {
      * @public
      */
     public async deleteAllSideloadedPlugins(options?: DeleteDevChannelOptions): Promise<DeleteAllSideloadedPluginsResult> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as DeleteDevChannelOptions;
+        options = { ...this.options, ...options } as DeleteDevChannelOptions;
         this.checkRequiredOptions(options, ['device', 'password'], RokuDeploy.prototype.deleteAllSideloadedPlugins.name);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         const response = await this.withRceInstanceUrlRetry(deviceConfig, async () => {
             let deleteOptions = await this.generateBaseRequestOptions('plugin_install', deviceConfig, options);
@@ -1588,10 +1574,10 @@ export class RokuDeploy {
      * @public
      */
     public async deleteComponentLibrary(options?: DeleteComponentLibraryOptions) {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as DeleteComponentLibraryOptions;
+        options = { ...this.options, ...options } as DeleteComponentLibraryOptions;
         this.checkRequiredOptions(options, ['device', 'password', 'fileName'], RokuDeploy.prototype.deleteComponentLibrary.name);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         await this.withRceInstanceUrlRetry(deviceConfig, async () => {
             let deleteOptions = await this.generateBaseRequestOptions('plugin_install', deviceConfig, options);
@@ -1610,7 +1596,7 @@ export class RokuDeploy {
      * @public
      */
     public async deleteAllComponentLibraries(options: DeleteAllComponentLibrariesOptions) {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as DeleteAllComponentLibrariesOptions;
+        options = { ...this.options, ...options } as DeleteAllComponentLibrariesOptions;
         this.checkRequiredOptions(options, ['device', 'password'], RokuDeploy.prototype.deleteAllComponentLibraries.name);
         const packages = await this.listSideloadedPlugins(options);
         for (const pkg of packages) {
@@ -1629,10 +1615,10 @@ export class RokuDeploy {
      * @public
      */
     public async listSideloadedPlugins(options: ListSideloadedPluginsOptions): Promise<RokuPlugin[]> {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as ListSideloadedPluginsOptions;
+        options = { ...this.options, ...options } as ListSideloadedPluginsOptions;
         this.checkRequiredOptions(options, ['device', 'password'], RokuDeploy.prototype.listSideloadedPlugins.name);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
 
         const result = await this.withRceInstanceUrlRetry(deviceConfig, async () => {
             let deleteOptions = await this.generateBaseRequestOptions('plugin_install', deviceConfig, options);
@@ -1648,7 +1634,7 @@ export class RokuDeploy {
      * config file's own folder.
      */
     private static readonly configPathKeys: ReadonlyArray<keyof RokuDeployOptions> = [
-        'rootDir', 'stagingDir', 'stagingFolderPath', 'outDir', 'rekeySignedPackage', 'screenshotDir', 'project'
+        'rootDir', 'stagingDir', 'stagingFolderPath', 'outDir', 'rekeySignedPackage', 'screenshotDir'
     ];
 
     /**
@@ -1751,13 +1737,13 @@ export class RokuDeploy {
     /**
      * Create a socket to one of the device's telnet consoles (for example port 8085 for the BrightScript
      * console). Unlike the standalone `createRokuDeploySocket`, this honors the constructor options and
-     * resolves registry device names.
+     * falls back to the constructor's `device`.
      * @public
      */
     public createSocket(options: CreateSocketOptions): RokuDeploySocket {
-        options = { ...this.options, ...this.getDeviceSettings(options), ...options } as CreateSocketOptions;
+        options = { ...this.options, ...options } as CreateSocketOptions;
         this.checkRequiredOptions(options, ['device', 'port'], RokuDeploy.prototype.createSocket.name);
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
         return createRokuDeploySocket({ device: deviceConfig, port: options.port });
     }
 
@@ -1805,7 +1791,7 @@ export class RokuDeploy {
 
     /**
      * Throw a MissingRequiredOptionError naming the method and every required option that is still
-     * undefined after the instance, device-registry and per-call options were merged.
+     * undefined after the instance and per-call options were merged.
      */
     private checkRequiredOptions<T extends Record<string, any>>(options: T, requiredOptions: Array<keyof T>, methodName?: string) {
         const missing = (requiredOptions as string[]).filter(x => options[x] === undefined);
@@ -1824,7 +1810,7 @@ export class RokuDeploy {
      * @param zipFilePath the path to the zip that will be created
      * @param files a files array used to filter the files from `srcFolder`
      */
-    private async makeZip(srcFolder: string, zipFilePath: string, files: FileEntry[] = ['**/*']) {
+    private async makeZip(srcFolder: string, zipFilePath: string, files: FileEntry[] = ['**/*'], incrementBuildNumber = false) {
         const filePaths = await this.resolveFilesArray({ files: files, rootDir: srcFolder });
 
         const zip = new JSZip();
@@ -1838,7 +1824,11 @@ export class RokuDeploy {
                 if (ext === '.jpg' || ext === '.png' || ext === '.jpeg') {
                     compression = 'STORE';
                 }
-                zip.file(file.dest.replace(/[\\/]/g, '/'), data as Uint8Array, {
+                //bump the manifest's build_version in the zipped copy without touching the source file
+                const content = incrementBuildNumber && file.dest.toLowerCase() === 'manifest'
+                    ? Buffer.from(this.setManifestBuildNumber(data.toString('utf8')), 'utf8')
+                    : data;
+                zip.file(file.dest.replace(/[\\/]/g, '/'), content as Uint8Array, {
                     compression: compression
                 });
             });
@@ -2113,8 +2103,7 @@ export class RokuDeploy {
     /**
      * Resolve (and memoize) the live instance API URL for an RCE device config. Resolutions are
      * cached by the device's identifying fields so repeated calls for the same logical device -
-     * even across separately-resolved `DeviceConfig` objects, as happens with registry-name
-     * lookups - reuse the memoized instance url.
+     * even across separately-resolved `DeviceConfig` objects - reuse the memoized instance url.
      */
     private getRceInstanceUrl(deviceConfig: RceDeviceConfig): Promise<string> {
         const cacheKey = this.getRceInstanceUrlCacheKey(deviceConfig);
@@ -2293,7 +2282,7 @@ export class RokuDeploy {
         this.logger.info('Sending key event:', options.key);
         this.checkRequiredOptions(options, ['device', 'key'], RokuDeploy.prototype.sendKeyEvent.name);
 
-        const deviceConfig = this.resolveDevice(options.device, options.devices);
+        const deviceConfig = this.resolveDevice(options.device);
         if (isRceDeviceConfig(deviceConfig)) {
             try {
                 const rceToken = this.getRceToken(deviceConfig);
@@ -2319,7 +2308,6 @@ export class RokuDeploy {
             device: options.device,
             route: `${options.action}/${encodeURIComponent(options.key)}`,
             method: 'POST',
-            devices: options.devices,
             ecpPort: options.ecpPort,
             timeout: options.timeout ?? RokuDeploy.timeouts.quick
         });
@@ -2606,67 +2594,11 @@ export class RokuDeploy {
     }
 
     /**
-     * Resolve a DeviceOption (string or DeviceConfig) to a concrete DeviceConfig.
-     * If string, looks up in the devices registry. If object, validates and returns.
+     * Resolve a DeviceOption to a concrete DeviceConfig: validate the inline config and return it.
      */
-    private resolveDevice(device: DeviceOption, devices?: Record<string, DeviceRegistryEntry>): DeviceConfig {
-        // String = registry lookup
-        if (typeof device === 'string') {
-            const entry = this.getDeviceRegistryEntry(device, devices);
-            if (!entry) {
-                throw new Error(`Device '${device}' not found in devices registry`);
-            }
-            return this.extractDeviceConfig(entry, device);
-        }
-        // Object = inline config, validate and return
+    private resolveDevice(device: DeviceOption): DeviceConfig {
         validateDeviceConfig(device);
         return device;
-    }
-
-    /**
-     * Every key of DeviceRegistrySettings, as a record so TypeScript errors if the two ever drift apart.
-     */
-    private static readonly deviceRegistrySettingsKeys: Record<keyof DeviceRegistrySettings, true> = { password: true, username: true, packagePort: true, ecpPort: true, timeout: true };
-
-    /**
-     * Get the per-device settings (password, username, ports, timeout) carried by the devices registry entry
-     * that a call targets, for spreading between constructor options and per-call options. Returns `{}` for an
-     * inline device config, no device, or an unknown name (resolveDevice() reports the latter).
-     */
-    private getDeviceSettings(options: { device?: DeviceOption; devices?: Record<string, DeviceRegistryEntry> } | undefined): Partial<DeviceRegistrySettings> {
-        const settings: Partial<DeviceRegistrySettings> = {};
-        const device = options?.device ?? this.options.device;
-        const entry = typeof device === 'string' ? this.getDeviceRegistryEntry(device, options?.devices) : undefined;
-        for (const key of Object.keys(RokuDeploy.deviceRegistrySettingsKeys) as (keyof DeviceRegistrySettings)[]) {
-            if (entry?.[key] !== undefined) {
-                (settings[key] as unknown) = entry[key];
-            }
-        }
-        return settings;
-    }
-
-    /**
-     * Look up a devices registry entry by name (per-call registry wins; constructor registry is the fallback).
-     */
-    private getDeviceRegistryEntry(name: string, devices?: Record<string, DeviceRegistryEntry>): DeviceRegistryEntry | undefined {
-        return devices?.[name] ?? this.options.devices?.[name];
-    }
-
-    /**
-     * Extract a DeviceConfig from a DeviceRegistryEntry.
-     */
-    private extractDeviceConfig(entry: DeviceRegistryEntry, name: string): DeviceConfig {
-        validateDeviceConfig(entry, `Device registry entry '${name}'`);
-        if (isLocalDeviceConfig(entry)) {
-            return { host: entry.host };
-        }
-        if (isRceDeviceConfigByEsn(entry)) {
-            return { esn: entry.esn, rceToken: entry.rceToken };
-        }
-        if (isRceDeviceConfigById(entry)) {
-            return { id: entry.id, rceToken: entry.rceToken };
-        }
-        return { instanceUrl: entry.instanceUrl, rceToken: entry.rceToken };
     }
 
     /**
@@ -2743,6 +2675,26 @@ export class RokuDeploy {
         } else {
             return util.decodeHtmlEntities(value);
         }
+    }
+
+    /**
+     * Rewrite a manifest's build_version to a fresh yymmddHHMM timestamp, matching the legacy
+     * incrementBuildNumber behavior, and return the updated manifest text.
+     */
+    private setManifestBuildNumber(manifestContents: string): string {
+        const timestamp = formatTimestampForPackage();
+        if (/^[ \t]*build_version[ \t]*=.*$/m.test(manifestContents)) {
+            return manifestContents.replace(/^([ \t]*build_version[ \t]*=).*$/m, `$1${timestamp}`);
+        }
+        return `${manifestContents.replace(/\s*$/, '')}\nbuild_version=${timestamp}\n`;
+    }
+
+    /**
+     * Read the staged manifest, bump its build_version, and write it back in place.
+     */
+    private async incrementManifestBuildNumber(manifestPath: string): Promise<void> {
+        const contents = await fsExtra.readFile(manifestPath, 'utf-8');
+        await fsExtra.writeFile(manifestPath, this.setManifestBuildNumber(contents));
     }
 
     private async parseManifest(manifestPath: string): Promise<ManifestData> {
@@ -2919,11 +2871,9 @@ export type GetActiveAppOptions = BaseEcpOptions;
  * @public
  */
 export interface ValidateDeveloperPasswordOptions {
-    /** The target device. Can be a registry name (string) or an inline device config. */
+    /** The target device as an inline device config. */
     device: DeviceOption;
 
-    /** A registry of named devices, consulted when `device` is a name. Falls back to the constructor's registry. */
-    devices?: Record<string, DeviceRegistryEntry>;
 
     /** The developer password to check */
     password: string;
@@ -3034,13 +2984,8 @@ export interface SendKeySequenceOptions extends BaseEcpOptions {
      * The pause between consecutive key presses, in milliseconds, so on-screen navigation keeps up
      * with the input. Defaults to 250.
      */
-    keyDelayMs?: number;
+    keyDelay?: number;
 }
-
-/**
- * @public
- */
-export type SendDeveloperSettingsComboOptions = BaseEcpOptions;
 
 /**
  * @public
@@ -3092,6 +3037,8 @@ export interface StageOptions {
      * The output directory where staged files will be placed
      */
     out?: string;
+    /** When true, rewrite the staged manifest's build_version to a yymmddHHMM timestamp */
+    incrementBuildNumber?: boolean;
     cwd?: string;
 }
 
@@ -3112,6 +3059,8 @@ export interface ZipOptions {
      * The output zip file path (e.g., './out/roku-deploy.zip')
      */
     out?: string;
+    /** When true, rewrite the zipped manifest's build_version to a yymmddHHMM timestamp (the source file is left untouched) */
+    incrementBuildNumber?: boolean;
     cwd?: string;
 }
 
@@ -3123,6 +3072,10 @@ export type BaseSideloadOptions = BaseRequestOptions & BaseEcpOptions & {
     remoteDebugConnectEarly?: boolean;
     failOnCompileError?: boolean;
     deleteDevChannel?: boolean;
+    /** When sideloading a channel, set to false to stop the device from auto-launching it after install */
+    autoLaunch?: boolean;
+    /** When true, rewrite the manifest's build_version to a yymmddHHMM timestamp before zipping */
+    incrementBuildNumber?: boolean;
     cwd?: string;
     packageUploadOverrides?: PackageUploadOverridesOptions;
 };
@@ -3148,8 +3101,6 @@ export interface PackageUploadOverridesOptions {
  */
 export interface BaseRequestOptions {
     device: DeviceOption;
-    /** A registry of named devices, consulted when `device` is a name. Falls back to the constructor's registry. */
-    devices?: Record<string, DeviceRegistryEntry>;
     username?: string;
     password: string;
     packagePort?: number;
@@ -3161,8 +3112,6 @@ export interface BaseRequestOptions {
  */
 export interface BaseEcpOptions {
     device: DeviceOption;
-    /** A registry of named devices, consulted when `device` is a name. Falls back to the constructor's registry. */
-    devices?: Record<string, DeviceRegistryEntry>;
     ecpPort?: number;
     /** Request timeout in milliseconds. Defaults to 10000ms (10 seconds) */
     timeout?: number;
@@ -3172,10 +3121,8 @@ export interface BaseEcpOptions {
  * @public
  */
 export interface CreateSocketOptions {
-    /** The target device: a registry name or an inline device config. Falls back to the constructor's `device`. */
+    /** The target device as an inline device config. Falls back to the constructor's `device`. */
     device?: DeviceOption;
-    /** A registry of named devices, consulted when `device` is a name. Falls back to the constructor's registry. */
-    devices?: Record<string, DeviceRegistryEntry>;
     /** The device console port to connect to (for example 8085 for the BrightScript console) */
     port: number;
 }
