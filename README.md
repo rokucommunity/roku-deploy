@@ -99,6 +99,11 @@ To start from a template, run `npx roku-deploy init`. It writes [rokudeploy.json
 | `convertToSquashfs` | `package` | Convert the installed channel to squashfs before packaging. Defaults to `true`. The CLI flag is `--squash` / `--no-squash`. |
 | `rekeySignedPackage` | `rekey`, `sideload --rekey`, `package --rekey` | A previously signed `.pkg` whose key should be installed on the device. The CLI flag is `--pkg`. |
 | `devId` | `rekey`, `package` | Expected dev ID; the run fails if the device ends up with a different one. |
+| `appType` | `sideload`, `package --sideload` | `'channel'` (default) or `'dcl'` to install a Device Component Library. The CLI flag is `--appType`. |
+| `autoLaunch` | `sideload` | Launch the channel on the device after install. On by default; set `false` (CLI `--no-autoLaunch`) to suppress it. |
+| `failOnCompileError` | `sideload`, `package --sideload` | Fail the sideload when the device reports a compile error. Defaults to `true`. The CLI flag is `--failOnCompileError` / `--no-failOnCompileError`. |
+| `incrementBuildNumber` | `stage`, `zip`, `sideload`, `package --sideload` | Rewrite the manifest `build_version` to a `yymmddHHMM` timestamp before zipping. Defaults to `false`. |
+| `screenshotDir` | `screenshot` | Directory for the screenshot when `out` is `true` instead of an explicit path. Defaults to the OS temp directory. |
 | `logLevel` | all commands | One of `off`, `error`, `warn`, `log`, `info`, `debug`, `trace`. |
 
 Config keys use the method option names. A few CLI flags differ: `--squash` sets `convertToSquashfs`, `--pkg` sets `rekeySignedPackage`, and `--out` sets the output path.
@@ -153,6 +158,8 @@ Run `npx roku-deploy --help` for the command list and `npx roku-deploy <command>
 Two options are accepted by every command:
 - `--config <path>`: the config file to read (defaults to `rokudeploy.json` in cwd). `--no-config` skips the file.
 - `--logLevel <level>`: `off`, `error`, `warn`, `log`, `info`, `debug` or `trace`. Falls back to `logLevel` in the config file.
+
+Whenever a config file is loaded, the run prints `Using config: <path>` to stdout, so a file-supplied value is never an invisible input (and is easy to grep in CI logs).
 
 The examples below pass `--host` and `--password` for clarity. With a config file present you can leave them out.
 
@@ -255,6 +262,9 @@ npx roku-deploy deleteDevChannel --host 'ip.of.roku' --password 'password'
 
 # Get device information (ECP, no password needed)
 npx roku-deploy getDeviceInfo --host 'ip.of.roku'
+
+# camel-case the property names and coerce boolean/number strings with --enhance
+npx roku-deploy getDeviceInfo --host 'ip.of.roku' --enhance
 
 # Get the device's dev ID (ECP, no password needed)
 npx roku-deploy getDevId --host 'ip.of.roku'
@@ -408,11 +418,61 @@ const info = await rokuDeploy.getDeviceInfo({ device: { host: '192.168.1.101' },
 const { devId } = await rokuDeploy.getDevId({ device: { host: '192.168.1.101' } });
 await rokuDeploy.deleteDevChannel({ device: { host: '192.168.1.101' }, password: 'password' });
 ```
+With `enhance: true`, `getDeviceInfo()` camelCases the property names and coerces boolean/number strings, returning a typed `DeviceInfo`; without it you get the device's raw hyphenated string map (`DeviceInfoRaw`, e.g. `software-version`).
+
+### Query the device over ECP
+These are ECP calls — a local Roku needs no password, while RCE devices use their `rceToken` as with any other device command.
+```typescript
+// list installed channels, and which one is running
+const apps = await rokuDeploy.getApps({ device: { host: '192.168.1.101' } });
+const active = await rokuDeploy.getActiveApp({ device: { host: '192.168.1.101' } });
+
+// read a channel's persisted registry (needs the channel's appId)
+const registry = await rokuDeploy.getRegistry({ device: { host: '192.168.1.101' }, appId: 'dev' });
+```
+
+### Device Component Libraries
+A Device Component Library (DCL) is a package installed on the device for other channels to load at runtime; it lives alongside the dev channel rather than replacing it. Install one by sideloading with `appType: 'dcl'` (CLI `--appType dcl`). Manage installed libraries with `listSideloadedPlugins()` (to find their filenames), `deleteComponentLibrary()` (remove one by `fileName`) and `deleteAllComponentLibraries()`; `deleteAllSideloadedPlugins()` clears the dev channel and every component library at once.
+```typescript
+// install a component library
+await rokuDeploy.sideload({
+    device: { host: '192.168.1.101' },
+    password: 'password',
+    dir: './lib',
+    appType: 'dcl'
+});
+
+// later, remove one (use listSideloadedPlugins() to find the fileName)
+await rokuDeploy.deleteComponentLibrary({
+    device: { host: '192.168.1.101' },
+    password: 'password',
+    fileName: 'my-library.zip'
+});
+```
 
 ### Errors
-Every error roku-deploy throws is a `RokuDeployError` subclass with a `code`, and carries the underlying error as `cause` plus a typed `details` object for that kind of error. For device and network errors, `details.httpDetails` holds the HTTP request and response. For example, `stage()` throws a `NoFilesStagedError` when the files array matches nothing, which usually means the wrong `rootDir`. Import the classes from the package to narrow on them:
+Every error roku-deploy throws is a `RokuDeployError` subclass. Each has a string `code` (from the `RokuDeployErrorCode` enum), the underlying error as `cause`, and a typed `details` object for that kind of error; for device and network errors, `details.httpDetails` holds the HTTP request and response.
+
+The simplest way to handle them is the `isRokuDeployError()` guard plus a switch on `code`:
 ```typescript
-import { CompileError, FailedDeviceResponseError } from 'roku-deploy';
+import { isRokuDeployError, RokuDeployErrorCode } from 'roku-deploy';
+
+try {
+    await rokuDeploy.sideload({ device: { host: '192.168.1.101' }, password: 'password', dir: './' });
+} catch (e) {
+    if (isRokuDeployError(e)) {
+        switch (e.code) {
+            case RokuDeployErrorCode.UNAUTHORIZED: break;        // wrong developer password
+            case RokuDeployErrorCode.DEVICE_UNREACHABLE: break;  // device offline or wrong host
+            case RokuDeployErrorCode.NO_FILES_STAGED: break;     // files array matched nothing — usually the wrong rootDir
+        }
+    }
+}
+```
+
+You can also narrow on the error classes directly (each is exported) or use the per-type guards such as `isUnauthorizedError()` and `isCompileError()`:
+```typescript
+import { CompileError, FailedDeviceResponseError, NoFilesStagedError } from 'roku-deploy';
 ```
 
 ### All public methods
@@ -420,13 +480,15 @@ Can't find what you need? Every public method lives in [RokuDeploy.ts](https://g
 
 - Building: `stage()`, `zip()`, `resolveFilesArray()`, `getDestPath()`
 - Installing: `sideload()`, `convertToSquashfs()`, `createSignedPackage()`, `rekeyDevice()`, `deleteDevChannel()`, `deleteAllSideloadedPlugins()`, `deleteComponentLibrary()`, `deleteAllComponentLibraries()`, `listSideloadedPlugins()`
-- Device: `getDeviceInfo()`, `getDevId()`, `getEcpNetworkAccessMode()`, `captureScreenshot()`, `rebootDevice()`, `checkForUpdate()`, `validateDeveloperPassword()`
+- Device: `getDeviceInfo()`, `enhanceDeviceInfo()`, `getDevId()`, `getEcpNetworkAccessMode()`, `captureScreenshot()`, `rebootDevice()`, `checkForUpdate()`, `validateDeveloperPassword()`, `withDnsResolvedHost()`
 - Remote control: `keyPress()`, `keyDown()`, `keyUp()`, `sendText()`, `sendKeySequence()`, `closeChannel()`, `launchApp()`, `exitApp()`
 - ECP queries: `getApps()`, `getActiveApp()`, `getRegistry()`, `getAppState()`, `getRendezvousTracking()`, `setRendezvousTracking()`, `sendEcpRequest()`, `createEcpSocket()`, `createSocket()`
 - Profiling: `enablePerfettoTracing()`, `startPerfettoSession()`, `triggerHeapSnapshot()`
 - Config: `loadConfigFile()`
 
-The `RceManagementClient` export drives the Roku Cloud Emulator management api (start and stop devices, list snapshots) and is what the `rce` CLI commands use.
+Two client classes back the Roku Cloud Emulator:
+- **`RceManagementClient`** drives the RCE management api — authenticating with a bearer token to list, create and update devices and snapshots and to start and stop devices. The `rce` CLI commands use it. It exposes everything camelCase; the snake_case wire format is converted at the boundary.
+- **`RceVideoSignalingClient`** negotiates a running device's video/audio stream over the Janus WebSocket signaling protocol, resolving with a jsep SDP offer. It is signaling-only (no WebRTC dependency) and runs under Node because it sets the `Authorization: Bearer` header on the WebSocket handshake — something a browser WebSocket can't do.
 
 ## Options Priority Order
 
@@ -654,6 +716,10 @@ User-Agent: roku-deploy/unknown
 
 ## Troubleshooting
  - if you see a `ESOCKETTIMEDOUT` error during deployment, this can be caused by an antivirus blocking network traffic, so consider adding a special exclusion for your Roku device.
+ - if staging produces nothing or you get a `NoFilesStagedError`, the files array matched no files — this is almost always a wrong `rootDir` (your `manifest` must sit directly under it).
+ - if a device call fails with an `UNAUTHORIZED` error, the developer `password` is wrong, or the device's developer web server is off.
+ - if ECP calls (key presses, device info, app queries) fail with an `ECP_DISABLED` error, the device has ECP network access turned off — enable it in the device's network/developer settings.
+ - `rebootDevice()` and `checkForUpdate()` require device firmware 15.0.4 or newer; on older firmware they throw an `UNSUPPORTED_FIRMWARE` error.
  - if a command picks up values you did not expect, run it with `--help`: when a config file is found, the help names the file and lists the keys it sets. `--no-config` runs without any file.
 
 ## Changelog
