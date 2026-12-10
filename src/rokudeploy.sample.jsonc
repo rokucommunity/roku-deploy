@@ -4,8 +4,8 @@
     "device": { "host": "", "password": "" },      /* all device commands. The target Roku: { "host", "password" }. A Cloud Emulator device uses { "esn" }, { "id" } or { "instanceUrl" } instead of "host" */
     // "rceToken": "",                             /* all device commands targeting a Cloud Emulator, rce start, rce stop. Bearer token for the RCE api */
 
-    "rootDir": "./",                               /* stage, sideload --stage, package --sideload. Folder holding your source; the manifest lives directly under it */
-    "files": [                                     /* stage, sideload --stage, package --sideload. Globs relative to rootDir, or { "src", "dest" } objects. NOT used by zip, which takes its own --files */
+    "rootDir": "./",                               /* stage, sideload --stage, package --sideload, zip. Folder holding your source; the manifest lives directly under it */
+    "files": [                                     /* stage, sideload --stage, package --sideload, zip. Globs relative to rootDir, or { "src", "dest" } objects */
         "source/**/*.*",
         "components/**/*.*",
         "images/**/*.*",
