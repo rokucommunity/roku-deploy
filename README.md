@@ -79,30 +79,29 @@ roku-deploy reads a `rokudeploy.json` from the current directory (or the file gi
 }
 ```
 
-To start from a fully-commented file that lists every key (all commented out, `tsc --init` style), run `npx roku-deploy init`. It writes [rokudeploy.json](src/rokudeploy.sample.jsonc) to the current directory; pass `--force` to overwrite an existing file and `--cwd` to write it elsewhere.
+To start from a template, run `npx roku-deploy init`. It writes [rokudeploy.json](src/rokudeploy.sample.jsonc) to the current directory — a starter config covering the most common keys, with `device`, `rootDir` and `files` filled in (device left blank for you) and the rest commented out, each annotated with the commands that read it. Pass `--force` to overwrite an existing file and `--cwd` to write it elsewhere.
 
 ### Config keys
 
 | Key | Read by | Description |
 |---|---|---|
 | `device` | all device commands | The target device, as an inline device config. See [Devices](#devices). |
-| `host` | all device commands | Shorthand for `device: { host }`. |
 | `password` | all device commands | The password of the developer web server on the device. |
 | `username` | all device commands | Defaults to `rokudev`. Only here in case Roku ever supports other usernames. |
 | `packagePort` | all device commands | The port of the device's developer web server (sideload, package, reboot). Defaults to `80`. |
 | `ecpPort` | remote-control commands, `sideload --close` | The port for ECP commands such as key presses. Defaults to `8060`. |
 | `rceToken` | Roku Cloud Emulator devices | The default bearer token for RCE devices whose config carries none of its own. |
-| `rootDir` | `stage` | The folder holding your source. The manifest lives directly under it. |
-| `files` | `stage` | Globs relative to `rootDir`, or `{ src, dest }` objects. See [Files Array](#files-array). Not used by `zip`, which takes its own `--files`. |
+| `rootDir` | `stage`, `zip` | The folder holding your source. The manifest lives directly under it. `zip` uses it as the folder to zip. |
+| `files` | `stage`, `zip` | Globs relative to `rootDir`, or `{ src, dest }` objects. See [Files Array](#files-array). |
 | `stagingDir` | `stage` | Where the filtered copy of `rootDir` is written. |
-| `outDir` / `outFile` | `zip`, `package` | Output folder and base file name. `zip` writes `<outDir>/<outFile>.zip`; `package` writes the signed `.pkg`. The CLI `--out` sets both at once. |
+| `outFile` | `zip`, `package` | Base name of the generated file, written inside `./out`. `zip` writes `<outFile>.zip`; `package` writes the signed `.pkg`. Use the CLI `--out` to set a full output path. |
 | `signingPassword` | `package`, `rekey` | The signing password of the key on the device. |
 | `convertToSquashfs` | `package` | Convert the installed channel to squashfs before packaging. Defaults to `true`. The CLI flag is `--squash` / `--no-squash`. |
 | `rekeySignedPackage` | `rekey`, `sideload --rekey`, `package --rekey` | A previously signed `.pkg` whose key should be installed on the device. The CLI flag is `--pkg`. |
 | `devId` | `rekey`, `package` | Expected dev ID; the run fails if the device ends up with a different one. |
 | `logLevel` | all commands | One of `off`, `error`, `warn`, `log`, `info`, `debug`, `trace`. |
 
-Config keys use the method option names. A few CLI flags differ: `--squash` sets `convertToSquashfs`, `--pkg` sets `rekeySignedPackage`, and `--out` sets `outDir` / `outFile`.
+Config keys use the method option names. A few CLI flags differ: `--squash` sets `convertToSquashfs`, `--pkg` sets `rekeySignedPackage`, and `--out` sets the output path.
 
 CLI arguments override the file, and the file overrides the built-in defaults. Pass `--no-config` to skip the file entirely, or `--config ./other.json` to read a different one. A `rokudeploy.json` left in a folder is picked up by every command run there, including the test suite of a project that lives in that folder.
 
@@ -120,7 +119,7 @@ await rokuDeploy.stage({ ...config });
 
 `loadConfigFile()` reads `rokudeploy.json` from the current directory and returns its values as a plain object, empty when the file is missing. Pass `{ configPath }` to read a specific file or `{ cwd }` to resolve from another folder; path-valued keys such as `rootDir` are resolved against the file's location. Anything you pass alongside the spread wins, so a call option always overrides a file value.
 
-The constructor accepts the connection-related keys (`device`, `devices`, `password`, `username`, `packagePort`, `ecpPort`, `rceToken`, `logger`) when you want them as instance defaults. The per-command keys such as `rootDir`, `files` and `signingPassword` are passed to the call.
+The constructor accepts the connection-related keys (`device`, `password`, `username`, `packagePort`, `ecpPort`, `rceToken`, `logger`) when you want them as instance defaults. The per-command keys such as `rootDir`, `files` and `signingPassword` are passed to the call.
 
 ## Devices
 
@@ -137,21 +136,15 @@ RCE devices need a bearer token: put `rceToken` on the device config, or set a d
 
 On the command line, every device command takes `--host`, `--esn` or `--instanceUrl` (exactly one), plus `--rceToken` for RCE devices. These override the `device` in the config file. The developer `--password` is separate from the device address.
 
-In the Node API, `device` is either an inline config or the name of an entry in a `devices` registry passed to the constructor. Registry entries can also carry per-device settings:
+In the Node API, `device` is always an inline config object (see the table above). It carries only the address, so put the `password` and other connection settings on the constructor — as instance defaults — or on each call, not inside the device object:
 
 ```typescript
 const rd = new RokuDeploy({
-    password: 'shared-password',
-    devices: {
-        'living-room': { host: '192.168.1.21' },
-        'office-tv': { host: '192.168.1.22', password: 'other-password', packagePort: 8080 },
-        'ci-emulator': { esn: 'X123456789', rceToken: process.env.RCE_TOKEN }
-    }
+    password: 'shared-password'
 });
-await rd.sideload({ device: 'office-tv', dir: './' });
+await rd.sideload({ device: { host: '192.168.1.22' }, dir: './' });
+await rd.keyPress({ device: { esn: 'X123456789', rceToken: process.env.RCE_TOKEN }, key: 'Home' });
 ```
-
-When a call targets a registry entry by name, that entry's `password`, `username`, `packagePort`, `ecpPort` and `timeout` apply after the constructor options and before the options passed to the call. An inline device config carries only the address, so put the password at the top level or on a registry entry, not inside the device object.
 
 ## CLI Usage
 
@@ -218,7 +211,7 @@ npx roku-deploy zip --dir './path/to/directory' --out './path/to/output.zip'
 # only some of the files
 npx roku-deploy zip --dir './staging' --out './out/app.zip' --files 'source/**/*' 'manifest'
 ```
-`zip` does not read the `files` array from the config file; pass `--files` if you need a filter.
+When run with a config file, `zip` falls back to `files`, `rootDir` and `outFile` from it. Pass `--files` to override the filter; with no filter at all, every file in `dir` is included.
 
 ### Remote control commands
 ```shell
@@ -234,7 +227,7 @@ npx roku-deploy keyUp --key 'Up' --host 'ip.of.roku'
 # Send text to the device
 npx roku-deploy sendText --text 'Hello World' --host 'ip.of.roku'
 
-# Interactive remote control mode (keyboard input is sent as key presses until Ctrl+C)
+# Interactive remote control mode (keyboard input is forwarded to the device until Ctrl+C)
 npx roku-deploy remote-control --host 'ip.of.roku'
 ```
 
@@ -303,7 +296,7 @@ The device and passwords come from `rokudeploy.json` next to `package.json`.
 import { rokuDeploy, RokuDeploy } from 'roku-deploy';
 ```
 
-`rokuDeploy` is a ready-made instance. Create your own with `new RokuDeploy(options)` when you want instance defaults (a device, a password, a registry, or a logger) merged into every call. Every method takes a single options object and returns a result object.
+`rokuDeploy` is a ready-made instance. Create your own with `new RokuDeploy(options)` when you want instance defaults (a device, a password, or a logger) merged into every call. Most methods take a single options object and return a result object; some query methods return the value directly (a boolean, an array, or the device info).
 
 ### Instance defaults
 ```typescript
@@ -394,7 +387,6 @@ await rokuDeploy.rekeyDevice({
 await rokuDeploy.keyPress({ device: { host: '192.168.1.101' }, key: 'Home' });
 await rokuDeploy.sendText({ device: { host: '192.168.1.101' }, text: 'Hello World' });
 await rokuDeploy.sendKeySequence({ device: { host: '192.168.1.101' }, keys: ['Home', 'Down', 'Select'] });
-await rokuDeploy.openSecretScreen({ device: { host: '192.168.1.101' }, screen: 'secret-screen' });
 await rokuDeploy.launchApp({ device: { host: '192.168.1.101' }, appId: 'dev', contentId: 'episode-1' });
 ```
 
@@ -418,7 +410,7 @@ await rokuDeploy.deleteDevChannel({ device: { host: '192.168.1.101' }, password:
 ```
 
 ### Errors
-Every error roku-deploy throws is a `RokuDeployError` subclass with a `code`, and carries the underlying error as `cause` and any HTTP exchange as `details.httpDetails`. For example, `stage()` throws a `NoFilesStagedError` when the files array matches nothing, which usually means the wrong `rootDir`. Import the classes from the package to narrow on them:
+Every error roku-deploy throws is a `RokuDeployError` subclass with a `code`, and carries the underlying error as `cause` plus a typed `details` object for that kind of error. For device and network errors, `details.httpDetails` holds the HTTP request and response. For example, `stage()` throws a `NoFilesStagedError` when the files array matches nothing, which usually means the wrong `rootDir`. Import the classes from the package to narrow on them:
 ```typescript
 import { CompileError, FailedDeviceResponseError } from 'roku-deploy';
 ```
@@ -429,7 +421,7 @@ Can't find what you need? Every public method lives in [RokuDeploy.ts](https://g
 - Building: `stage()`, `zip()`, `resolveFilesArray()`, `getDestPath()`
 - Installing: `sideload()`, `convertToSquashfs()`, `createSignedPackage()`, `rekeyDevice()`, `deleteDevChannel()`, `deleteAllSideloadedPlugins()`, `deleteComponentLibrary()`, `deleteAllComponentLibraries()`, `listSideloadedPlugins()`
 - Device: `getDeviceInfo()`, `getDevId()`, `getEcpNetworkAccessMode()`, `captureScreenshot()`, `rebootDevice()`, `checkForUpdate()`, `validateDeveloperPassword()`
-- Remote control: `keyPress()`, `keyDown()`, `keyUp()`, `sendText()`, `sendKeySequence()`, `openSecretScreen()`, `closeChannel()`, `launchApp()`, `exitApp()`
+- Remote control: `keyPress()`, `keyDown()`, `keyUp()`, `sendText()`, `sendKeySequence()`, `closeChannel()`, `launchApp()`, `exitApp()`
 - ECP queries: `getApps()`, `getActiveApp()`, `getRegistry()`, `getAppState()`, `getRendezvousTracking()`, `setRendezvousTracking()`, `sendEcpRequest()`, `createEcpSocket()`, `createSocket()`
 - Profiling: `enablePerfettoTracing()`, `startPerfettoSession()`, `triggerHeapSnapshot()`
 - Config: `loadConfigFile()`
@@ -446,8 +438,7 @@ The `RceManagementClient` export drives the Roku Cloud Emulator management api (
 **From JavaScript**, lowest to highest:
 1. the built-in defaults
 2. options passed to the constructor
-3. per-device settings of the registry entry a call targets by name
-4. options passed to the method call
+3. options passed to the method call
 
 ## Timeouts
 
@@ -458,11 +449,11 @@ Each request to the device has its own default timeout, chosen for the kind of w
 | 10 seconds | quick requests: device info, key presses, reboot, update check, channel delete, password check |
 | 5 minutes | long-running on-device work: sideload, package, convert to squashfs, rekey |
 
-Pass `timeout` (milliseconds) on a call, a registry entry, or `--timeout` on the CLI to override the default for that request. The value applies per request, not to the whole command, so a `package --sideload` run may take longer than one timeout. There is no longer a single global timeout option.
+Pass `timeout` (milliseconds) on a call or `--timeout` on the CLI to override the default for that request. The value applies per request, not to the whole command, so a `package --sideload` run may take longer than one timeout. There is no longer a single global timeout option.
 
 ## Files Array
 
-The files array is how you specify what files are included in your project. Any strings found in the files array must be relative to `rootDir`, and are used as include _filters_, meaning that if a file matches the pattern, it is included. It is read by `stage`; `zip` takes its own `--files` filter instead.
+The files array is how you specify what files are included in your project. Any strings found in the files array must be relative to `rootDir`, and are used as include _filters_, meaning that if a file matches the pattern, it is included. It is read by `stage`, and by the CLI `zip` command when you don't pass `--files` (the `zip()` method itself defaults to including every file in `dir`).
 
 For most standard projects, the default files array should work just fine:
 
@@ -530,7 +521,7 @@ You can also prefix your file patterns with "`!`" which will _exclude_ files fro
      }
      ```
 
- - Any valid glob pattern is supported. See [glob on npm](https://www.npmjs.com/package/glob) for more information.
+ - Any valid glob pattern is supported. See [fast-glob on npm](https://www.npmjs.com/package/fast-glob) for more information.
 
  - Empty folders are not copied
 
@@ -610,7 +601,7 @@ For example, if you have a base project, and then a child project that wants to 
 v4 reshapes the CLI, the config file and the Node API. Here is what to change.
 
 ### The device is an object
-`host` is gone as a standalone option. Give every call a `device`: an inline config such as `{ host: '192.168.1.101' }`, or the name of a registry entry. On the CLI, `--host` still works and is mapped onto `device` for you, and `--esn` / `--instanceUrl` target Roku Cloud Emulator devices. See [Devices](#devices).
+`host` is gone as a standalone option. Give every call a `device`: an inline config such as `{ host: '192.168.1.101' }`. On the CLI, `--host` still works and is mapped onto `device` for you, and `--esn` / `--instanceUrl` target Roku Cloud Emulator devices. See [Devices](#devices).
 
 ### The config file is flat, and the Node API does not load it for you
 `rokudeploy.json` is one flat set of keys read by every command; the per-command sections introduced during the alpha are gone, as is the `devices` registry in the file. Library calls no longer read any config file implicitly. Call `loadConfigFile()` and spread the result into each call. See [Config in the Node API](#config-in-the-node-api).
@@ -634,7 +625,7 @@ v4 reshapes the CLI, the config file and the Node API. Here is what to change.
 
 ### Option renames
 - `pkg` is the signed package used for rekeying, on the CLI and in code.
-- `screenshotDir` / `screenshotFile` are replaced by `out` on `captureScreenshot()` and `screenshot`.
+- `screenshotFile` is replaced by `out` on `captureScreenshot()` and `screenshot`.
 - The global `timeout` default is gone; each kind of request has its own default and `timeout` on a call overrides it. See [Timeouts](#timeouts).
 - `logLevel` is no longer a constructor option. Pass a `logger`, set `logLevel` in the config file, or use `--logLevel` on the CLI.
 
@@ -642,7 +633,7 @@ v4 reshapes the CLI, the config file and the Node API. Here is what to change.
 - Unknown commands and options are rejected instead of ignored.
 - `--version` is accepted only at the root (`roku-deploy --version`), not on subcommands.
 - `sideload` gained `--rekey`; `package` gained `--rekey`, `--sideload` and `--squash` (on by default) and replaces the old `deploy` flows.
-- `init` writes a fully-commented config file.
+- `init` writes a starter config file with inline notes on each key.
 
 ### Default files array changed
 `node_modules` and static-analysis files are excluded to speed up load times, and `fonts/` and `locale/` are included. The new default array is in [Files Array](#files-array).
