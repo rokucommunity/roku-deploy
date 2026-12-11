@@ -68,6 +68,15 @@ describe('required options', () => {
         sinon.stub(RokuDeploy.prototype as any, 'doGetRequest').rejects(networkStubbed);
         sinon.stub(RokuDeploy.prototype as any, 'doPostRequest').rejects(networkStubbed);
         sinon.stub(RokuDeploy.prototype as any, 'createWebSocket').throws(networkStubbed);
+        //a real read stream opens asynchronously and can fire ENOENT after afterEach deletes tempDir, failing an unrelated test
+        sinon.stub(fsExtra, 'createReadStream').returns({
+            on: (event: string, cb: () => void) => {
+                if (event === 'open') {
+                    cb();
+                }
+            },
+            close: () => { }
+        } as any);
         //`request` is a class instance, so its methods live on the prototype
         for (const name of Object.getOwnPropertyNames(Object.getPrototypeOf(request)).filter(x => x !== 'constructor')) {
             sinon.stub(request as any, name).rejects(networkStubbed);
