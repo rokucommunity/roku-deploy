@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 
+## [3.18.5](https://github.com/rokucommunity/roku-deploy/compare/3.18.4...v3.18.5) - 2026-12-11
+### Changed
+ - Security enhancements ([#399](https://github.com/rokucommunity/roku-deploy/pull/399), [#401](https://github.com/rokucommunity/roku-deploy/pull/401), [#430](https://github.com/rokucommunity/roku-deploy/pull/430), [#439](https://github.com/rokucommunity/roku-deploy/pull/439), [#444](https://github.com/rokucommunity/roku-deploy/pull/444), [#460](https://github.com/rokucommunity/roku-deploy/pull/460), [#474](https://github.com/rokucommunity/roku-deploy/pull/474), [#480](https://github.com/rokucommunity/roku-deploy/pull/480))
+### Fixed
+ - fix: ignore commented manifest lines and preserve them when rewriting ([#477](https://github.com/rokucommunity/roku-deploy/pull/477))
+
+
+
 ## [3.18.4](https://github.com/rokucommunity/roku-deploy/compare/3.18.3...v3.18.4) - 2026-09-02
 ### Changed
  - upgrade to [@rokucommunity/logger@0.4.2](https://github.com/rokucommunity/logger/blob/master/CHANGELOG.md#042---2026-09-02). Notable changes since 0.4.1:
