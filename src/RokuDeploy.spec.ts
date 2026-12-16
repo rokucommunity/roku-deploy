@@ -3064,24 +3064,11 @@ describe('RokuDeploy', () => {
     });
 
     describe('getScreenshotDirCandidates', () => {
-        it('starts with screenshotDir, then a per-user temp folder, then the home folder', () => {
-            const candidates = rokuDeploy.getScreenshotDirCandidates();
-            expect(candidates[0]).to.equal(rokuDeploy.screenshotDir);
-            expect(candidates[1].startsWith(util.tempDir)).to.be.true;
-            expect(path.basename(path.dirname(candidates[1]))).to.match(/^roku-deploy-[a-z0-9_.-]+$/i);
-            expect(candidates[2]).to.equal(path.join(os.homedir(), '.roku-deploy', 'screenshots'));
-        });
-
-        it('still builds a per-user folder when the OS user cannot be looked up', () => {
-            sinon.stub(os, 'userInfo').throws(new Error('ENOENT: no such file or directory, uv_os_get_passwd'));
-            const candidates = rokuDeploy.getScreenshotDirCandidates();
-            expect(candidates[1]).to.equal(path.join(util.tempDir, 'roku-deploy-user', 'screenshots'));
-        });
-
-        it('sanitizes characters that are not safe in a folder name', () => {
-            sinon.stub(os, 'userInfo').returns({ username: 'DOMAIN\\some user' } as any);
-            const candidates = rokuDeploy.getScreenshotDirCandidates();
-            expect(candidates[1]).to.equal(path.join(util.tempDir, 'roku-deploy-DOMAIN_some_user', 'screenshots'));
+        it('tries screenshotDir first, then the home folder', () => {
+            expect(rokuDeploy.getScreenshotDirCandidates()).to.eql([
+                rokuDeploy.screenshotDir,
+                path.join(os.homedir(), '.roku-deploy', 'screenshots')
+            ]);
         });
     });
 

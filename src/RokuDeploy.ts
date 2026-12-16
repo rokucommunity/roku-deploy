@@ -1124,20 +1124,11 @@ export class RokuDeploy {
     /**
      * Folders to try for screenshots when the caller doesn't supply `outDir`, in priority order.
      * The shared `<tmp>/roku-deploy` folder can be owned by a different OS user (e.g. CI runners that
-     * each run as their own user), so we fall back to a per-user temp folder and then the home folder.
+     * each run as their own user), so we fall back to the current user's home folder.
      */
     public getScreenshotDirCandidates(): string[] {
-        let username: string;
-        try {
-            username = os.userInfo().username;
-        } catch {
-            //os.userInfo() throws when the uid has no passwd entry (common in containers)
-            username = 'user';
-        }
-        username = username.replace(/[^a-z0-9_.-]/gi, '_');
         return [
             this.screenshotDir,
-            path.join(util.tempDir, `roku-deploy-${username}`, 'screenshots'),
             path.join(os.homedir(), '.roku-deploy', 'screenshots')
         ];
     }
