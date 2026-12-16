@@ -4,6 +4,7 @@ import * as fsExtra from 'fs-extra';
 import type { WriteStream, PathLike } from 'fs-extra';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import * as JSZip from 'jszip';
 import * as child_process from 'child_process';
 import * as glob from 'glob';
@@ -3007,6 +3008,80 @@ describe('RokuDeploy', () => {
             expect(result).not.to.be.undefined;
             expect(path.basename(result)).to.equal('myFile.jpg');
             expect(fsExtra.existsSync(result));
+        });
+
+        it('falls back to the next screenshot folder when the default one is not writable', async () => {
+            //a folder nested under a regular file can never be created, on any OS
+            fsExtra.outputFileSync(s`${tempDir}/blocker`, '');
+            const blockedDir = s`${tempDir}/blocker/screenshots`;
+            const fallbackDir = s`${tempDir}/fallback-screenshots`;
+            sinon.stub(rokuDeploy, 'getScreenshotDirCandidates').returns([blockedDir, fallbackDir]);
+
+            let body = getFakeResponseBody(`
+                Shell.create('Roku.Message').trigger('Set message type', 'success').trigger('Set message content', 'Screenshot ok').trigger('Render', node);
+
+                var screenshoot = document.createElement('div');
+                screenshoot.innerHTML = '<hr /><img src="pkgs/dev.jpg?time=1649939615">';
+                node.appendChild(screenshoot);
+            `);
+
+            onHandler = (event, callback) => {
+                if (event === 'response') {
+                    callback({
+                        statusCode: 200
+                    });
+                }
+            };
+
+            mockDoPostRequest(body);
+            let result = await rokuDeploy.takeScreenshot({ host: options.host, password: options.password });
+            expect(path.dirname(result)).to.equal(fallbackDir);
+            expectPathExists(result);
+            //the write probe cleans up after itself
+            expect(fsExtra.readdirSync(fallbackDir).filter(x => x.startsWith('.roku-deploy-write-test'))).to.eql([]);
+        });
+    });
+
+    describe('getWritableScreenshotDir', () => {
+        it('returns the first writable folder', async () => {
+            expect(
+                await rokuDeploy.getWritableScreenshotDir([s`${tempDir}/a`, s`${tempDir}/b`])
+            ).to.equal(s`${tempDir}/a`);
+        });
+
+        it('throws listing every folder it tried when none are writable', async () => {
+            fsExtra.outputFileSync(s`${tempDir}/blocker`, '');
+            let error: Error;
+            try {
+                await rokuDeploy.getWritableScreenshotDir([s`${tempDir}/blocker/a`, s`${tempDir}/blocker/b`]);
+            } catch (e) {
+                error = e as Error;
+            }
+            expect(error?.message).to.include('Unable to find a writable folder for screenshots');
+            expect(error.message).to.include(s`${tempDir}/blocker/a`);
+            expect(error.message).to.include(s`${tempDir}/blocker/b`);
+        });
+    });
+
+    describe('getScreenshotDirCandidates', () => {
+        it('starts with screenshotDir, then a per-user temp folder, then the home folder', () => {
+            const candidates = rokuDeploy.getScreenshotDirCandidates();
+            expect(candidates[0]).to.equal(rokuDeploy.screenshotDir);
+            expect(candidates[1].startsWith(util.tempDir)).to.be.true;
+            expect(path.basename(path.dirname(candidates[1]))).to.match(/^roku-deploy-[a-z0-9_.-]+$/i);
+            expect(candidates[2]).to.equal(path.join(os.homedir(), '.roku-deploy', 'screenshots'));
+        });
+
+        it('still builds a per-user folder when the OS user cannot be looked up', () => {
+            sinon.stub(os, 'userInfo').throws(new Error('ENOENT: no such file or directory, uv_os_get_passwd'));
+            const candidates = rokuDeploy.getScreenshotDirCandidates();
+            expect(candidates[1]).to.equal(path.join(util.tempDir, 'roku-deploy-user', 'screenshots'));
+        });
+
+        it('sanitizes characters that are not safe in a folder name', () => {
+            sinon.stub(os, 'userInfo').returns({ username: 'DOMAIN\\some user' } as any);
+            const candidates = rokuDeploy.getScreenshotDirCandidates();
+            expect(candidates[1]).to.equal(path.join(util.tempDir, 'roku-deploy-DOMAIN_some_user', 'screenshots'));
         });
     });
 
