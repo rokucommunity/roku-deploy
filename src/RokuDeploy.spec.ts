@@ -5,6 +5,7 @@ import type { WriteStream, PathLike } from 'fs-extra';
 import * as fs from 'fs';
 import { defer, type Deferred } from './util';
 import * as path from 'path';
+import * as os from 'os';
 import * as JSZip from 'jszip';
 import * as child_process from 'child_process';
 import * as glob from 'glob';
@@ -6213,6 +6214,68 @@ describe('RokuDeploy', () => {
             });
             expect(result.filePath).to.include('custom-screenshots');
             expect(result.filePath).to.include('screenshot-');
+        });
+
+        it('falls back to the next screenshot folder when the default one is not writable', async () => {
+            //a folder nested under a regular file can never be created, on any OS
+            fsExtra.outputFileSync(s`${tempDir}/blocker`, '');
+            const blockedDir = s`${tempDir}/blocker/screenshots`;
+            const fallbackDir = s`${tempDir}/fallback-screenshots`;
+            sinon.stub(rokuDeploy as any, 'getScreenshotDirCandidates').returns([blockedDir, fallbackDir]);
+
+            let body = getFakeResponseBody(`
+                Shell.create('Roku.Message').trigger('Set message type', 'success').trigger('Set message content', 'Screenshot ok').trigger('Render', node);
+                var screenshoot = document.createElement('div');
+                screenshoot.innerHTML = '<hr /><img src="pkgs/dev.jpg?time=1649939615">';
+                node.appendChild(screenshoot);
+            `);
+
+            onHandler = (event, callback) => {
+                if (event === 'response') {
+                    callback({ statusCode: 200 });
+                } else if (event === 'data') {
+                    callback(Buffer.from('fake-image-data'));
+                } else if (event === 'end') {
+                    callback();
+                }
+            };
+
+            mockDoPostRequest(body);
+            let result = await rokuDeploy.captureScreenshot({ device: { host: 'localhost' }, password: 'password', out: true });
+            expect(path.dirname(result.filePath)).to.equal(fallbackDir);
+            expectPathExists(result.filePath);
+            //the write probe cleans up after itself
+            expect(fsExtra.readdirSync(fallbackDir).filter(x => x.startsWith('.roku-deploy-write-test'))).to.eql([]);
+        });
+
+        describe('getWritableScreenshotDir', () => {
+            it('returns the first writable folder', async () => {
+                expect(
+                    await rokuDeploy['getWritableScreenshotDir']([s`${tempDir}/a`, s`${tempDir}/b`])
+                ).to.equal(s`${tempDir}/a`);
+            });
+
+            it('throws listing every folder it tried when none are writable', async () => {
+                fsExtra.outputFileSync(s`${tempDir}/blocker`, '');
+                let error: Error;
+                try {
+                    await rokuDeploy['getWritableScreenshotDir']([s`${tempDir}/blocker/a`, s`${tempDir}/blocker/b`]);
+                } catch (e) {
+                    error = e as Error;
+                }
+                expect(error?.message).to.include('Unable to find a writable folder for screenshots');
+                expect(error.message).to.include(s`${tempDir}/blocker/a`);
+                expect(error.message).to.include(s`${tempDir}/blocker/b`);
+            });
+        });
+
+        describe('getScreenshotDirCandidates', () => {
+            it('tries the temp folder first, then the home folder', () => {
+                expect(rokuDeploy['getScreenshotDirCandidates']()).to.eql([
+                    path.join(util.tempDir, 'roku-deploy', 'screenshots'),
+                    path.join(os.homedir(), '.roku-deploy', 'screenshots')
+                ]);
+            });
         });
 
         describe('constructor defaults', () => {

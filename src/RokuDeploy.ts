@@ -1,4 +1,5 @@
 import * as path from 'path';
+import * as os from 'os';
 import * as fsExtra from 'fs-extra';
 import type { WriteStream, ReadStream } from 'fs-extra';
 import { request } from './request';
@@ -770,13 +771,13 @@ export class RokuDeploy {
         // If out is provided, also save to disk
         if (options.out) {
             const cwd = options.cwd ?? process.cwd();
-            const screenshotDir = options.screenshotDir
-                ? path.resolve(cwd, options.screenshotDir)
-                : path.join(util.tempDir, '/roku-deploy/screenshots/');
 
             let filePath: string;
             if (options.out === true) {
                 // Use default directory with generated filename
+                const screenshotDir = options.screenshotDir
+                    ? path.resolve(cwd, options.screenshotDir)
+                    : await this.getWritableScreenshotDir();
                 const defaultFilename = `screenshot-${formatTimestampForScreenshot()}${deviceExt}`;
                 filePath = path.resolve(cwd, screenshotDir, defaultFilename);
             } else {
@@ -804,6 +805,39 @@ export class RokuDeploy {
         }
 
         return result;
+    }
+
+    /**
+     * Folders to try for screenshots when the caller doesn't supply `screenshotDir`, in priority order.
+     * The shared `<tmp>/roku-deploy` folder can be owned by a different OS user, so we fall back to the
+     * current user's home folder.
+     */
+    private getScreenshotDirCandidates(): string[] {
+        return [
+            path.join(util.tempDir, 'roku-deploy', 'screenshots'),
+            path.join(os.homedir(), '.roku-deploy', 'screenshots')
+        ];
+    }
+
+    /**
+     * Return the first candidate folder that we can actually create a file in. We probe with a real write
+     * rather than `fs.access(W_OK)`, which isn't reliable for Windows ACLs or some mounted filesystems.
+     */
+    private async getWritableScreenshotDir(candidates = this.getScreenshotDirCandidates()): Promise<string> {
+        const failures: string[] = [];
+        for (const dir of candidates) {
+            const probeFile = path.join(dir, `.roku-deploy-write-test-${process.pid}-${Date.now()}`);
+            try {
+                await fsExtra.ensureDir(dir);
+                await fsExtra.writeFile(probeFile, '');
+                await fsExtra.remove(probeFile);
+                return dir;
+            } catch (e) {
+                this.logger.warn(`Screenshot folder "${dir}" is not writable, trying the next one:`, `${e}`);
+                failures.push(`"${dir}": ${e}`);
+            }
+        }
+        throw new Error(`Unable to find a writable folder for screenshots. Pass \`screenshotDir\` explicitly. Tried:\n${failures.join('\n')}`);
     }
 
     /**
@@ -2813,7 +2847,7 @@ export interface CaptureScreenshotOptions extends BaseRequestOptions {
 
     /**
      * The directory where screenshots should be saved when `out` is `true`.
-     * Defaults to the OS temp directory.
+     * Defaults to `<os temp>/roku-deploy/screenshots`, or `~/.roku-deploy/screenshots` if that isn't writable.
      */
     screenshotDir?: string;
 
