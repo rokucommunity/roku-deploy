@@ -1126,7 +1126,7 @@ export class RokuDeploy {
      * The shared `<tmp>/roku-deploy` folder can be owned by a different OS user (e.g. CI runners that
      * each run as their own user), so we fall back to the current user's home folder.
      */
-    public getScreenshotDirCandidates(): string[] {
+    private getScreenshotDirCandidates(): string[] {
         return [
             this.screenshotDir,
             path.join(os.homedir(), '.roku-deploy', 'screenshots')
@@ -1137,7 +1137,7 @@ export class RokuDeploy {
      * Return the first candidate folder that we can actually create a file in. We probe with a real write
      * rather than `fs.access(W_OK)`, which isn't reliable for Windows ACLs or some mounted filesystems.
      */
-    public async getWritableScreenshotDir(candidates = this.getScreenshotDirCandidates()): Promise<string> {
+    private async getWritableScreenshotDir(candidates = this.getScreenshotDirCandidates()): Promise<string> {
         const failures: string[] = [];
         for (const dir of candidates) {
             const probeFile = path.join(dir, `.roku-deploy-write-test-${process.pid}-${Date.now()}`);

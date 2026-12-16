@@ -3015,7 +3015,7 @@ describe('RokuDeploy', () => {
             fsExtra.outputFileSync(s`${tempDir}/blocker`, '');
             const blockedDir = s`${tempDir}/blocker/screenshots`;
             const fallbackDir = s`${tempDir}/fallback-screenshots`;
-            sinon.stub(rokuDeploy, 'getScreenshotDirCandidates').returns([blockedDir, fallbackDir]);
+            sinon.stub(rokuDeploy as any, 'getScreenshotDirCandidates').returns([blockedDir, fallbackDir]);
 
             let body = getFakeResponseBody(`
                 Shell.create('Roku.Message').trigger('Set message type', 'success').trigger('Set message content', 'Screenshot ok').trigger('Render', node);
@@ -3045,7 +3045,7 @@ describe('RokuDeploy', () => {
     describe('getWritableScreenshotDir', () => {
         it('returns the first writable folder', async () => {
             expect(
-                await rokuDeploy.getWritableScreenshotDir([s`${tempDir}/a`, s`${tempDir}/b`])
+                await rokuDeploy['getWritableScreenshotDir']([s`${tempDir}/a`, s`${tempDir}/b`])
             ).to.equal(s`${tempDir}/a`);
         });
 
@@ -3053,7 +3053,7 @@ describe('RokuDeploy', () => {
             fsExtra.outputFileSync(s`${tempDir}/blocker`, '');
             let error: Error;
             try {
-                await rokuDeploy.getWritableScreenshotDir([s`${tempDir}/blocker/a`, s`${tempDir}/blocker/b`]);
+                await rokuDeploy['getWritableScreenshotDir']([s`${tempDir}/blocker/a`, s`${tempDir}/blocker/b`]);
             } catch (e) {
                 error = e as Error;
             }
@@ -3065,7 +3065,7 @@ describe('RokuDeploy', () => {
 
     describe('getScreenshotDirCandidates', () => {
         it('tries screenshotDir first, then the home folder', () => {
-            expect(rokuDeploy.getScreenshotDirCandidates()).to.eql([
+            expect(rokuDeploy['getScreenshotDirCandidates']()).to.eql([
                 rokuDeploy.screenshotDir,
                 path.join(os.homedir(), '.roku-deploy', 'screenshots')
             ]);
