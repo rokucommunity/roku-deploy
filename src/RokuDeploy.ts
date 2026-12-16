@@ -1,4 +1,5 @@
 import * as path from 'path';
+import * as os from 'os';
 import * as _fsExtra from 'fs-extra';
 import { request } from './request';
 import type { RequestOptions } from './request';
@@ -1092,7 +1093,7 @@ export class RokuDeploy {
      * Gets a screenshot from the device. A side-loaded channel must be running or an error will be thrown.
      */
     public async takeScreenshot(options: TakeScreenshotOptions) {
-        options.outDir ??= this.screenshotDir;
+        options.outDir ??= await this.getWritableScreenshotDir();
         options.outFile ??= `screenshot-${formatTimestampForScreenshot()}`;
         let saveFilePath: string;
 
@@ -1118,6 +1119,39 @@ export class RokuDeploy {
             throw new Error('No screen shot url returned from device');
         }
         return saveFilePath;
+    }
+
+    /**
+     * Folders to try for screenshots when the caller doesn't supply `outDir`, in priority order.
+     * The shared `<tmp>/roku-deploy` folder can be owned by a different OS user (e.g. CI runners that
+     * each run as their own user), so we fall back to the current user's home folder.
+     */
+    private getScreenshotDirCandidates(): string[] {
+        return [
+            this.screenshotDir,
+            path.join(os.homedir(), '.roku-deploy', 'screenshots')
+        ];
+    }
+
+    /**
+     * Return the first candidate folder that we can actually create a file in. We probe with a real write
+     * rather than `fs.access(W_OK)`, which isn't reliable for Windows ACLs or some mounted filesystems.
+     */
+    private async getWritableScreenshotDir(candidates = this.getScreenshotDirCandidates()): Promise<string> {
+        const failures: string[] = [];
+        for (const dir of candidates) {
+            const probeFile = path.join(dir, `.roku-deploy-write-test-${process.pid}-${Date.now()}`);
+            try {
+                await this.fsExtra.ensureDir(dir);
+                await this.fsExtra.writeFile(probeFile, '');
+                await this.fsExtra.remove(probeFile);
+                return dir;
+            } catch (e) {
+                this.logger.warn(`Screenshot folder "${dir}" is not writable, trying the next one:`, `${e}`);
+                failures.push(`"${dir}": ${e}`);
+            }
+        }
+        throw new Error(`Unable to find a writable folder for screenshots. Pass \`outDir\` explicitly. Tried:\n${failures.join('\n')}`);
     }
 
     private async getToFile(requestParams: any, filePath: string) {
