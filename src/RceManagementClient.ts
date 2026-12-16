@@ -2,6 +2,7 @@ import * as needle from 'needle';
 import type { RceDeviceConfig } from './DeviceConfig';
 import { isRceDeviceConfigById, isRceDeviceConfigByUrl } from './DeviceConfig';
 import { util } from './util';
+import { applyHttpsProxy } from './proxy';
 import { RceManagementApiError } from './Errors';
 import type { RceManagementApiErrorDetails, RceManagementValidationError } from './Errors';
 
@@ -230,6 +231,7 @@ export class RceManagementClient {
             agent: false,
             headers: { 'X-Authorization': `Bearer ${options.token ?? this.token}` }
         };
+        applyHttpsProxy(url, needleOptions);
         return new Promise<void>((resolve, reject) => {
             needle.request('post', url, null, needleOptions, (error, response) => {
                 if (error) {
@@ -273,6 +275,8 @@ export class RceManagementClient {
                 Accept: 'application/json'
             }
         };
+        //tunnel through an env proxy via CONNECT rather than needle's absolute-form proxying (see proxy.ts)
+        applyHttpsProxy(url, needleOptions);
         const wireBody = options?.body === undefined
             ? null
             : convertKeys(options.body, toSnakeCaseKey);
