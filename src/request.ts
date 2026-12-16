@@ -2,6 +2,7 @@ import * as crypto from 'crypto';
 import * as needle from 'needle';
 import * as urlModule from 'url';
 import type { ReadStream } from 'fs';
+import { applyHttpsProxy } from './proxy';
 
 /**
  * roku-deploy's HTTP transport: a thin promise wrapper over `needle` carrying the device-specific
@@ -186,6 +187,10 @@ export class Request {
             needleOptions.connection = 'close';
             needleOptions.agent = false;
         }
+
+        //https requests (the RCE instance api) tunnel through an env proxy via CONNECT rather than
+        //needle's absolute-form proxying, which CONNECT-only proxies reject (see proxy.ts)
+        applyHttpsProxy(url, needleOptions, params.keepAlive === true);
 
         //digest auth: needle performs the 401-challenge/response dance when `auth: 'digest'` is set
         //(except for bodied POSTs, which take the preflight path in post() above)
