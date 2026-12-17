@@ -9,6 +9,7 @@ import { ConvertToSquashfsCommand } from './commands/ConvertToSquashfsCommand';
 import { RekeyDeviceCommand } from './commands/RekeyDeviceCommand';
 import { CreateSignedPackageCommand } from './commands/CreateSignedPackageCommand';
 import { DeleteDevChannelCommand } from './commands/DeleteDevChannelCommand';
+import { RebootCommand } from './commands/RebootCommand';
 import { CaptureScreenshotCommand } from './commands/CaptureScreenshotCommand';
 import { GetDeviceInfoCommand } from './commands/GetDeviceInfoCommand';
 import { GetDevIdCommand } from './commands/GetDevIdCommand';
@@ -236,6 +237,21 @@ void yargs
             .option('password', { type: 'string', description: 'The password of the target Roku', demandOption: false });
     }), (args: any) => {
         return new DeleteDevChannelCommand().run(args);
+    })
+
+    .command('reboot', ...withConfigHints('reboot', 'Reboot a Roku. Waits for the device to come back online unless --no-wait is given', (builder) => {
+        return builder
+            .option('host', { type: 'string', description: 'The IP Address of the target Roku', demandOption: false, conflicts: ['esn', 'instanceUrl'] })
+            .option('esn', { type: 'string', description: 'The serial number (ESN) of a Roku Cloud Emulator (RCE) device (instead of --host)', demandOption: false, conflicts: ['instanceUrl'] })
+            .option('instanceUrl', { type: 'string', description: 'The instance api url of a running RCE device (instead of --host or --esn)', demandOption: false })
+            .option('rceToken', { type: 'string', description: 'The RCE bearer token used with --esn or --instanceUrl. Falls back to "rceToken" in rokudeploy.json', demandOption: false })
+            .option('password', { type: 'string', description: 'The password of the target Roku', demandOption: false })
+            .option('ecpPort', { type: 'number', description: 'The port used to check that the device is back online', demandOption: false })
+            .option('timeout', { type: 'number', description: 'The timeout for the reboot request, in milliseconds', demandOption: false })
+            .option('wait', { type: 'boolean', description: 'Wait for the device to go offline and come back online before exiting. Use --no-wait to exit right after the reboot is requested', demandOption: false, defaultDescription: 'true' })
+            .option('waitTimeout', { type: 'number', description: 'How long --wait polls before giving up, in seconds', demandOption: false, defaultDescription: '120' });
+    }), (args: any) => {
+        return new RebootCommand().run(args);
     })
 
     .command('screenshot', ...withConfigHints('screenshot', 'Take a screenshot', (builder) => {
