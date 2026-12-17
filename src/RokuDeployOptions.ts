@@ -1,23 +1,52 @@
-import type { LogLevel, LogLevelNumeric } from '@rokucommunity/logger';
+import type { Logger, LogLevel, LogLevelNumeric } from '@rokucommunity/logger';
+import type { DeviceOption } from './DeviceConfig';
 
+/**
+ * Options that can be passed to the RokuDeploy constructor to set defaults
+ * that will be merged into every method call.
+ * @public
+ */
+export interface RokuDeployConstructorOptions {
+    /**
+     * A custom logger instance. If not provided, the global logger will be used.
+     */
+    logger?: Logger;
+    /**
+     * The target device as an inline device config.
+     * @example { host: '192.168.1.21' }
+     */
+    device?: DeviceOption;
+    /**
+     * The password for logging in to the developer portal on the target Roku device
+     */
+    password?: string;
+    /**
+     * The username for the roku box. This will always be 'rokudev', but allows to be overridden
+     * just in case roku adds support for custom usernames in the future
+     * @default 'rokudev'
+     */
+    username?: string;
+    /**
+     * The port that should be used when installing the package. Defaults to 80.
+     */
+    packagePort?: number;
+    /**
+     * The port used to send remote control commands (like home press, back, etc.). Defaults to 8060.
+     */
+    ecpPort?: number;
+    /**
+     * The default RCE bearer token for Roku Cloud Emulator devices whose config carries no
+     * rceToken of its own. A config-supplied rceToken always wins over this default.
+     */
+    rceToken?: string;
+}
+
+/**
+ * The shape of a `rokudeploy.json` file, as returned by `rokuDeploy.loadConfigFile()`. Relative paths
+ * are relative to the json file itself. The `@deprecated` keys are v3 keys, kept so an old file still loads.
+ * @public
+ */
 export interface RokuDeployOptions {
-    /**
-     * Path to a bsconfig.json project file
-     */
-    project?: string;
-
-    /**
-     * A full path to the folder where the zip/pkg package should be placed
-     * @default './out'
-     */
-    outDir?: string;
-
-    /**
-     * The base filename the zip/pkg file should be given (excluding the extension)
-     * @default 'roku-deploy'
-     */
-    outFile?: string;
-
     /**
      * The root path to the folder holding your Roku project's source files (manifest, components/, source/ should be directly under this folder)
      * @default './'
@@ -45,40 +74,10 @@ export interface RokuDeployOptions {
     files?: FileEntry[];
 
     /**
-     * Set this to true to prevent the staging folder from being deleted after creating the package
-     * @default false
-     * @deprecated use `retainStagingDir` instead
+     * The target device as an inline device config.
+     * @example { host: '192.168.1.21' }
      */
-    retainStagingFolder?: boolean;
-
-    /**
-     * Set this to true to prevent the staging folder from being deleted after creating the package
-     * @default false
-     */
-    retainStagingDir?: boolean;
-
-    /**
-     * Should the zipped package be retained after deploying to a roku. If false, this will delete the zip after a deployment.
-     * @default true
-     */
-    retainDeploymentArchive?: boolean;
-
-    /**
-     * The path where roku-deploy should stage all of the files right before being zipped. defaults to ${outDir}/.roku-deploy-staging
-     * @deprecated since 3.9.0. use `stagingDir` instead
-     */
-    stagingFolderPath?: string;
-
-    /**
-     * The path where roku-deploy should stage all of the files right before being zipped. defaults to ${outDir}/.roku-deploy-staging
-     */
-    stagingDir?: string;
-
-    /**
-     * The IP address or hostname of the target Roku device.
-     * @example '192.168.1.21'
-     */
-    host?: string;
+    device?: DeviceOption;
 
     /**
      * The port that should be used when installing the package. Defaults to 80.
@@ -88,34 +87,20 @@ export interface RokuDeployOptions {
     packagePort?: number;
 
     /**
-     * When publishing a side loaded channel this flag can be used to enable the socket based BrightScript debug protocol. Defaults to false.
-     * More information on the BrightScript debug protocol can be found here: https://developer.roku.com/en-ca/docs/developer-program/debugging/socket-based-debugger.md
-     */
-    remoteDebug?: boolean;
-
-    /**
-     * When publishing a sideloaded channel, this flag can be used to tell the Roku device that, should any compile errors occur, a client device (such as vscode)
-     * will be trying to attach to the debug protocol control port to consume those compile errors. This must be used in conjuction with the `remoteDebug` option
-     */
-    remoteDebugConnectEarly?: boolean;
-
-    /**
-     * When publishing a sideloaded channel, set this to `false` to prevent the Roku device from auto-launching the channel after install.
-     * When omitted (the default), the device's normal auto-launch behavior is used.
-     */
-    autoLaunch?: boolean;
-
-    /**
      * The port used to send remote control commands (like home press, back, etc.). Defaults to 8060.
      * This is mainly useful for things like emulators that use alternate ports,
      * or when sending commands through some type of port forwarding.
      */
-    remotePort?: number;
+    ecpPort?: number;
 
     /**
-     * The request timeout duration in milliseconds. Defaults to 150000ms (2 minutes 30 seconds).
-     * This is mainly useful for preventing hang ups if the Roku loses power or restarts due to a firmware bug.
-     * This is applied per network request to the device and does not apply to the total time it takes to completely execute a call to roku-deploy.
+     * The directory where screenshots should be saved. Will use the OS temp directory by default
+     */
+    screenshotDir?: string;
+
+    /**
+     * The timeout for each network request to the device, in milliseconds (not for the overall
+     * roku-deploy call). Defaults to 150000 (2 minutes 30 seconds).
      */
     timeout?: number;
 
@@ -137,24 +122,9 @@ export interface RokuDeployOptions {
     signingPassword?: string;
 
     /**
-     * Path to a copy of the signed package you want to use for rekeying
-     */
-    rekeySignedPackage?: string;
-
-    /**
      * Dev ID we are expecting the device to have. If supplied we check that the dev ID returned after keying matches what we expected
      */
     devId?: string;
-
-    /**
-     * If true we increment the build number to be a timestamp in the format yymmddHHMM
-     */
-    incrementBuildNumber?: boolean;
-
-    /**
-     * If true we convert to squashfs before creating the pkg file
-     */
-    convertToSquashfs?: boolean;
 
     /**
      * If true, the publish will fail on compile error
@@ -162,15 +132,15 @@ export interface RokuDeployOptions {
     failOnCompileError?: boolean;
 
     /**
-     * The log level.
-     * @default LogLevel.log
+     * The log level applied to the logger.
+     * @default 'log'
      */
     logLevel?: LogLevel | LogLevelNumeric;
 
     /**
      * If true, the previously installed dev channel will be deleted before installing the new one
      */
-    deleteInstalledChannel?: boolean;
+    deleteDevChannel?: boolean;
 
     /**
      * Overrides for values used during the zip upload process. You probably don't need to change these...
@@ -187,6 +157,85 @@ export interface RokuDeployOptions {
          */
         formData?: Record<string, any>;
     };
+
+    /**
+     * The default RCE bearer token for Roku Cloud Emulator devices whose config carries no
+     * rceToken of its own
+     */
+    rceToken?: string;
+
+    /**
+     * Where the filtered copy of `rootDir` is written by `stage`, and the folder `zip` zips.
+     * @default './out/.roku-deploy-staging'
+     */
+    stagingDir?: string;
+
+    /**
+     * The base name of generated files: `zip` writes `<outFile>.zip`, `package` writes `<outFile>.pkg`,
+     * inside `./out`. An explicit extension is honored as given.
+     */
+    outFile?: string;
+
+    /**
+     * Convert the installed channel to squashfs before packaging. Read by `package`. On by default;
+     * set to false to skip.
+     */
+    convertToSquashfs?: boolean;
+
+    /**
+     * Path to a copy of the signed package you want to use for rekeying. The cli equivalent is `--pkg`.
+     */
+    rekeySignedPackage?: string;
+
+    /**
+     * If true, launch the sideloaded channel on the device after a successful sideload.
+     */
+    autoLaunch?: boolean;
+
+    /**
+     * If true, increment the build number in the manifest before staging/zipping the app.
+     */
+    incrementBuildNumber?: boolean;
+
+    //
+    // v3 keys. Kept so a v3 rokudeploy.json still loads; the CLI commands map the ones that have a
+    // v4 equivalent onto it.
+    //
+
+    /**
+     * The folder where the zip/pkg package should be placed
+     * @default './out'
+     * @deprecated combined with `outFile` by the CLI; use `--out` on `zip`/`package` instead.
+     */
+    outDir?: string;
+
+    /**
+     * The path where roku-deploy should stage all of the files right before being zipped
+     * @deprecated use `stagingDir`, which wins when both are set.
+     */
+    stagingFolderPath?: string;
+
+    /**
+     * The IP address or hostname of the target Roku device.
+     * @example '192.168.1.21'
+     * @deprecated use `device: { host }`, which wins when both are set.
+     */
+    host?: string;
+
+    /**
+     * The port used to send remote control commands (like home press, back, etc.). Defaults to 8060.
+     * @deprecated use `ecpPort`, which wins when both are set.
+     */
+    remotePort?: number;
+
+    /**
+     * If true, the previously installed dev channel will be deleted before installing the new one
+     * @deprecated use `deleteDevChannel`, which wins when both are set.
+     */
+    deleteInstalledChannel?: boolean;
 }
 
-export type FileEntry = (string | { src: string | string[]; dest?: string });
+/**
+ * @public
+ */
+export type FileEntry = (string | { src: string[] | string; dest?: string });

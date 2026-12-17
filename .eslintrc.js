@@ -10,19 +10,23 @@ module.exports = {
         project: './tsconfig.json'
     },
     plugins: [
-        '@typescript-eslint'
+        '@typescript-eslint',
+        'import',
+        'local-rules'
     ],
     extends: [
         'eslint:all',
         'plugin:@typescript-eslint/all'
     ],
     rules: {
+        'local-rules/require-release-tag': 'error',
         '@typescript-eslint/array-type': 'off',
         '@typescript-eslint/consistent-type-assertions': 'off',
         '@typescript-eslint/explicit-function-return-type': 'off',
         '@typescript-eslint/explicit-member-accessibility': 'off',
         '@typescript-eslint/explicit-module-boundary-types': 'off',
         '@typescript-eslint/init-declarations': 'off',
+        '@typescript-eslint/lines-around-comment': 'off',
         '@typescript-eslint/member-ordering': 'off',
         "@typescript-eslint/naming-convention": 'off',
         '@typescript-eslint/no-base-to-string': 'off',
@@ -52,6 +56,8 @@ module.exports = {
             'always'
         ],
         '@typescript-eslint/parameter-properties': 'off',
+        '@typescript-eslint/prefer-nullish-coalescing': 'off',
+        "@typescript-eslint/prefer-optional-chain": 'off',
         '@typescript-eslint/prefer-readonly': 'off',
         '@typescript-eslint/prefer-readonly-parameter-types': 'off',
         '@typescript-eslint/promise-function-async': 'off',
@@ -65,6 +71,7 @@ module.exports = {
         '@typescript-eslint/require-array-sort-compare': 'off',
         '@typescript-eslint/restrict-plus-operands': 'off',
         '@typescript-eslint/restrict-template-expressions': 'off',
+        '@typescript-eslint/sort-type-constituents': 'off',
         '@typescript-eslint/sort-type-union-intersection-members': 'off',
         '@typescript-eslint/space-before-function-paren': 'off',
         '@typescript-eslint/strict-boolean-expressions': 'off',
@@ -90,11 +97,11 @@ module.exports = {
         'function-paren-newline': 'off',
         'guard-for-in': 'off',
         'id-length': 'off',
+        'import/no-duplicates': 'error',
         'indent': 'off',
         'init-declarations': 'off',
         'line-comment-position': 'off',
         'linebreak-style': 'off',
-        'lines-around-comment': 'off',
         'lines-between-class-members': 'off',
         'max-classes-per-file': 'off',
         'max-depth': 'off',

@@ -1,6 +1,5 @@
 {
-    // Fail on high severity and above. See README "Accepted security advisories" for
-    // why each allowlisted entry is safe to defer.
+    // Fail on high severity and above.
     "$schema": "https://github.com/IBM/audit-ci/raw/main/docs/schema.json",
     "high": true,
     "allowlist": [

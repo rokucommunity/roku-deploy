@@ -7,6 +7,7 @@
     "rootDir": "src",
     "outDir": "dist",
     "declaration": true,
+    "skipLibCheck": true,
     "strict": true,
     "noUnusedLocals": true,
     "strictNullChecks": false,
@@ -21,7 +22,7 @@
   "include": [
     "src/**/*.ts",
     "device.spec.ts"
-  ],
+, "src/cli.ts"  ],
   "ts-node": {
     "transpileOnly": true
   }
