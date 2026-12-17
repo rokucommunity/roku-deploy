@@ -584,10 +584,17 @@ export class RokuDeploy {
                 return this.doPostRequest(requestOptions);
             });
         } finally {
-            //ensure the stream is closed
-            try {
-                archiveStream?.close();
-            } catch { }
+            //ensure the stream is closed, and wait for it. `close()` is async (it waits for the pending `open` first), so
+            //returning early leaves an `open` in flight that can fail later as an uncaught error or keep the file locked on windows
+            if (archiveStream) {
+                await new Promise<void>((resolve) => {
+                    try {
+                        archiveStream.close(() => resolve());
+                    } catch {
+                        resolve();
+                    }
+                });
+            }
         }
 
         let resultTextSearch = /<font color="red">([^<]+)<\/font>/.exec(results.body);

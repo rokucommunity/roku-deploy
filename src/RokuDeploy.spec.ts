@@ -4337,6 +4337,21 @@ describe('RokuDeploy', () => {
             });
         });
 
+        it('releases the package file handle before returning', async () => {
+            mockDoPostRequest('<font color="red">Success.</font>');
+            const createReadStreamSpy = sinon.spy(fsExtra, 'createReadStream');
+
+            await rokuDeploy.rekeyDevice({
+                device: { host: '1.2.3.4' },
+                password: 'password',
+                pkg: s`${tempDir}/testSignedPackage.pkg`,
+                signingPassword: options.signingPassword
+            });
+
+            //an `open` still in flight after we return can fail later (uncaught) or keep the file locked on windows
+            expect(createReadStreamSpy.firstCall.returnValue.closed).to.be.true;
+        });
+
         it('should work with absolute path', async () => {
             let body = `  <div style="display:none">
                 <font color="red">Success.</font>
