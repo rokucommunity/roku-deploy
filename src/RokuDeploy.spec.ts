@@ -7463,6 +7463,85 @@ describe('RokuDeploy', () => {
         });
     });
 
+    describe('closeStream', () => {
+        it('resolves when there is no stream', async () => {
+            await rokuDeploy['closeStream'](undefined);
+        });
+
+        it('waits for a stream that is still opening to actually release its handle', async () => {
+            fsExtra.outputFileSync(s`${tempDir}/file.txt`, 'contents');
+            //close right away, while the `open` is still in flight
+            const stream = fsExtra.createReadStream(s`${tempDir}/file.txt`);
+
+            await rokuDeploy['closeStream'](stream);
+
+            expect(stream.closed).to.be.true;
+            //the handle is released, so the file can be deleted (windows refuses while it's open)
+            fsExtra.removeSync(s`${tempDir}/file.txt`);
+        });
+
+        it('resolves (without an uncaught error) when the stream fails to open', async () => {
+            const stream = fsExtra.createReadStream(s`${tempDir}/does-not-exist.txt`);
+
+            await rokuDeploy['closeStream'](stream);
+            //give a late `error` event a chance to surface. mocha fails the test on an uncaught error
+            await util.sleep(20);
+
+            expect(stream.destroyed).to.be.true;
+        });
+
+        it('resolves when a write stream fails to open', async () => {
+            //a file can't have children, so opening a path beneath it fails
+            fsExtra.outputFileSync(s`${tempDir}/blocker`, '');
+            const stream = fsExtra.createWriteStream(s`${tempDir}/blocker/file.txt`);
+
+            await rokuDeploy['closeStream'](stream);
+            await util.sleep(20);
+
+            expect(stream.destroyed).to.be.true;
+        });
+
+        it('resolves when the stream is already closed', async () => {
+            fsExtra.outputFileSync(s`${tempDir}/file.txt`, 'contents');
+            const stream = fsExtra.createReadStream(s`${tempDir}/file.txt`);
+            await rokuDeploy['closeStream'](stream);
+            expect(stream.closed).to.be.true;
+
+            //a second close must not wait for a `close` event that already happened
+            await rokuDeploy['closeStream'](stream);
+        });
+
+        it('resolves when the stream was fully consumed and auto-closed', async () => {
+            fsExtra.outputFileSync(s`${tempDir}/file.txt`, 'contents');
+            const stream = fsExtra.createReadStream(s`${tempDir}/file.txt`);
+            stream.resume();
+            await new Promise((resolve) => {
+                stream.on('close', resolve);
+            });
+
+            await rokuDeploy['closeStream'](stream);
+            expect(stream.closed).to.be.true;
+        });
+
+        it('resolves when the close callback receives an error', async () => {
+            await rokuDeploy['closeStream']({
+                close: (callback) => callback(new Error('close failed'))
+            });
+        });
+
+        it('resolves and logs when close() throws', async () => {
+            const warnStub = sinon.stub(rokuDeploy['logger'], 'warn');
+
+            await rokuDeploy['closeStream']({
+                close: () => {
+                    throw new Error('Crash!');
+                }
+            });
+
+            expect(warnStub.calledWith('Error closing stream')).to.be.true;
+        });
+    });
+
     describe('downloadFile', () => {
         it('waits for the write stream to finish writing before resolving', async () => {
             let downloadFileIsResolved = false;
@@ -7529,7 +7608,8 @@ describe('RokuDeploy', () => {
             sinon.stub(fsExtra, 'createWriteStream').callsFake(() => {
                 const stream: any = {
                     on: (event, callback) => {
-                        if (event === 'error') {
+                        //only capture the first one: `closeStream` adds its own error listener later
+                        if (event === 'error' && !onWriteStreamError.isCompleted) {
                             onWriteStreamError.resolve(callback);
                         }
                         return stream;

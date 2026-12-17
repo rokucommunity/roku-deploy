@@ -584,17 +584,7 @@ export class RokuDeploy {
                 return this.doPostRequest(requestOptions);
             });
         } finally {
-            //ensure the stream is closed, and wait for it. `close()` is async (it waits for the pending `open` first), so
-            //returning early leaves an `open` in flight that can fail later as an uncaught error or keep the file locked on windows
-            if (archiveStream) {
-                await new Promise<void>((resolve) => {
-                    try {
-                        archiveStream.close(() => resolve());
-                    } catch {
-                        resolve();
-                    }
-                });
-            }
+            await this.closeStream(archiveStream);
         }
 
         let resultTextSearch = /<font color="red">([^<]+)<\/font>/.exec(results.body);
@@ -2098,14 +2088,33 @@ export class RokuDeploy {
                 }).pipe(writeStream);
             });
         } finally {
-            //wait for the file handle to actually be released before settling. `close()` is async (it waits for the
-            //pending `open` first), and an fd that's still open blocks callers from moving or deleting the file on Windows.
-            if (writeStream) {
-                await new Promise<void>((resolve) => {
-                    writeStream.close(() => resolve());
-                });
-            }
+            await this.closeStream(writeStream);
         }
+    }
+
+    /**
+     * Close a file stream and wait for its file handle to actually be released. `close()` is async (it waits for a pending
+     * `open` first), so not waiting leaves an `open` in flight that can fail later as an uncaught error, or keep the file
+     * locked so Windows can't move or delete it. Never throws: a missing stream, a failed open/close, or a `close()` that
+     * throws all count as released.
+     */
+    private closeStream(stream: { close: (callback?: (err?: Error) => void) => void; on?: (event: 'error', listener: (err: Error) => void) => unknown } | undefined): Promise<void> {
+        return new Promise<void>((resolve) => {
+            if (!stream) {
+                resolve();
+                return;
+            }
+            try {
+                //we're discarding the stream, so a late error (e.g. its pending `open` failing) is irrelevant. Without a
+                //listener it would be thrown as an uncaught error (a WriteStream's `close(callback)` doesn't add one)
+                stream.on?.('error', () => { });
+                //the callback runs once the stream is closed, also when it was already closed or its open/close failed
+                stream.close(() => resolve());
+            } catch (e) {
+                this.logger.warn('Error closing stream', e);
+                resolve();
+            }
+        });
     }
 
     private downloadToBuffer(requestParams: any): Promise<Buffer> {
