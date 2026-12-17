@@ -7519,7 +7519,7 @@ describe('RokuDeploy', () => {
                         }
                         return stream;
                     },
-                    close: () => { }
+                    close: (callback: () => void) => callback()
                 };
                 return stream;
             });
@@ -7554,6 +7554,8 @@ describe('RokuDeploy', () => {
             responseCallback({ statusCode: 404 });
 
             await expectThrowsAsync(downloadPromise, 'Invalid response code: 404');
+            //the file handle must be released before we settle, or windows can't delete the file afterwards
+            expect((await writeStreamPromise).closed).to.be.true;
         });
 
         it('rejects when the request emits an error', async () => {
@@ -7578,6 +7580,8 @@ describe('RokuDeploy', () => {
             errorCallback(new Error('Network error'));
 
             await expectThrowsAsync(downloadPromise, 'Network error');
+            //the file handle must be released before we settle, or windows can't delete the file afterwards
+            expect((await writeStreamPromise).closed).to.be.true;
         });
     });
 

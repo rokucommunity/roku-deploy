@@ -2064,36 +2064,41 @@ export class RokuDeploy {
     private async downloadFile(requestParams: any, filePath: string) {
         let writeStream: WriteStream;
         await fsExtra.ensureFile(filePath);
-        return new Promise<string>((resolve, reject) => {
-            writeStream = fsExtra.createWriteStream(filePath, {
-                flags: 'w'
-            });
-            if (!writeStream) {
-                reject(new Error(`Unable to create write stream for "${filePath}"`));
-                return;
-            }
-            //when the file has finished writing to disk, we can finally resolve and say we're done
-            writeStream.on('finish', () => {
-                resolve(filePath);
-            });
-            //if anything does wrong with the write stream, reject the promise
-            writeStream.on('error', (error) => {
-                reject(error);
-            });
-
-            request.getStream(requestParams).on('error', (err) => {
-                reject(err);
-            }).on('response', (response) => {
-                if (response.statusCode !== 200) {
-                    return reject(new Error('Invalid response code: ' + response.statusCode));
+        try {
+            return await new Promise<string>((resolve, reject) => {
+                writeStream = fsExtra.createWriteStream(filePath, {
+                    flags: 'w'
+                });
+                if (!writeStream) {
+                    reject(new Error(`Unable to create write stream for "${filePath}"`));
+                    return;
                 }
-            }).pipe(writeStream);
+                //when the file has finished writing to disk, we can finally resolve and say we're done
+                writeStream.on('finish', () => {
+                    resolve(filePath);
+                });
+                //if anything does wrong with the write stream, reject the promise
+                writeStream.on('error', (error) => {
+                    reject(error);
+                });
 
-        }).finally(() => {
-            try {
-                writeStream.close();
-            } catch { }
-        });
+                request.getStream(requestParams).on('error', (err) => {
+                    reject(err);
+                }).on('response', (response) => {
+                    if (response.statusCode !== 200) {
+                        return reject(new Error('Invalid response code: ' + response.statusCode));
+                    }
+                }).pipe(writeStream);
+            });
+        } finally {
+            //wait for the file handle to actually be released before settling. `close()` is async (it waits for the
+            //pending `open` first), and an fd that's still open blocks callers from moving or deleting the file on Windows.
+            if (writeStream) {
+                await new Promise<void>((resolve) => {
+                    writeStream.close(() => resolve());
+                });
+            }
+        }
     }
 
     private downloadToBuffer(requestParams: any): Promise<Buffer> {
