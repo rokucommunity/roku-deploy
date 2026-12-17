@@ -6,6 +6,7 @@ import { RceManagementClient } from '../RceManagementClient';
 import type { RokuDeployOptions } from '../RokuDeployOptions';
 import type { DeviceConfig, DeviceOption } from '../DeviceConfig';
 import { isRceDeviceConfigByEsn, isRceDeviceConfigById } from '../DeviceConfig';
+import { EcpNetworkAccessModeDisabledError } from '../Errors';
 
 /**
  * The device a command should target. A cli `--host`/`--esn`/`--instanceUrl` wins (an RCE address carries
@@ -159,6 +160,106 @@ export async function waitForRceDeviceStatus(client: RceManagementClient, device
         }
         await util.sleep(rceWaitPollIntervalMs);
     }
+}
+
+/**
+ * How long (in seconds) `reboot` waits for the device to reboot and come back before giving up. A reboot can
+ * take a couple of minutes, which is the ceiling the on-device tests allow.
+ */
+export const defaultRebootWaitTimeoutSeconds = 120;
+
+/**
+ * How often (in milliseconds) `reboot` polls the device while waiting, which is also how long one poll waits for an answer.
+ */
+export const rebootWaitPollIntervalMs = 3000;
+
+/**
+ * How long (in milliseconds) `reboot` waits once the device answers again, because some devices are not fully ready yet.
+ */
+export const rebootSettleMs = 5000;
+
+/**
+ * Read the device's uptime (seconds since boot) over ECP. Undefined when the device is unreachable or does not report it.
+ */
+export async function readDeviceUptime(options: { device?: DeviceOption; ecpPort?: number }): Promise<number | undefined> {
+    try {
+        const info = await rokuDeploy.getDeviceInfo(definedOptions({
+            device: options.device,
+            ecpPort: options.ecpPort,
+            enhance: true as const,
+            timeout: rebootWaitPollIntervalMs
+        }));
+        return info.uptime;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Wait for a device that was just told to reboot to be back and ready. The reboot is recognized by the uptime
+ * dropping below `baselineUptime`, or, when the device does not report uptime, by the device having stopped
+ * answering at some point. ECP answers before the installer does, so both must respond before this returns.
+ */
+export async function waitForDeviceReboot(options: {
+    device?: DeviceOption;
+    ecpPort?: number;
+    username?: string;
+    password?: string;
+    packagePort?: number;
+    baselineUptime?: number;
+    timeoutSeconds: number;
+}): Promise<void> {
+    const deadline = Date.now() + (options.timeoutSeconds * 1000);
+    let sawOffline = false;
+    let lastError: Error | undefined;
+
+    //undefined when the device did not answer
+    const probeEcp = async () => {
+        try {
+            const info = await rokuDeploy.getDeviceInfo(definedOptions({
+                device: options.device,
+                ecpPort: options.ecpPort,
+                enhance: true as const,
+                timeout: rebootWaitPollIntervalMs
+            }));
+            return { uptime: info.uptime };
+        } catch (e) {
+            //a device with ECP disabled still answers, it just refuses the request
+            if (e instanceof EcpNetworkAccessModeDisabledError) {
+                return { uptime: undefined };
+            }
+            lastError = e as Error;
+            return undefined;
+        }
+    };
+
+    while (Date.now() < deadline) {
+        const ecp = await probeEcp();
+        if (!ecp) {
+            sawOffline = true;
+        } else {
+            const rebooted = options.baselineUptime !== undefined && ecp.uptime !== undefined
+                ? ecp.uptime < options.baselineUptime
+                : sawOffline;
+            if (rebooted) {
+                try {
+                    await rokuDeploy.listSideloadedPlugins(definedOptions({
+                        device: options.device,
+                        username: options.username,
+                        password: options.password,
+                        packagePort: options.packagePort,
+                        timeout: rebootWaitPollIntervalMs
+                    }) as any);
+                    await util.sleep(rebootSettleMs);
+                    return;
+                } catch (e) {
+                    lastError = e as Error;
+                }
+            }
+        }
+        await util.sleep(rebootWaitPollIntervalMs);
+    }
+    throw new Error(`Timed out after ${options.timeoutSeconds} seconds waiting for the device to reboot and come back online${lastError ? `. Last error: ${lastError.message}` : ''}`);
 }
 
 /**
