@@ -584,10 +584,7 @@ export class RokuDeploy {
                 return this.doPostRequest(requestOptions);
             });
         } finally {
-            //ensure the stream is closed
-            try {
-                archiveStream?.close();
-            } catch { }
+            await this.closeStream(archiveStream);
         }
 
         let resultTextSearch = /<font color="red">([^<]+)<\/font>/.exec(results.body);
@@ -2064,35 +2061,59 @@ export class RokuDeploy {
     private async downloadFile(requestParams: any, filePath: string) {
         let writeStream: WriteStream;
         await fsExtra.ensureFile(filePath);
-        return new Promise<string>((resolve, reject) => {
-            writeStream = fsExtra.createWriteStream(filePath, {
-                flags: 'w'
+        try {
+            return await new Promise<string>((resolve, reject) => {
+                writeStream = fsExtra.createWriteStream(filePath, {
+                    flags: 'w'
+                });
+                if (!writeStream) {
+                    reject(new Error(`Unable to create write stream for "${filePath}"`));
+                    return;
+                }
+                //when the file has finished writing to disk, we can finally resolve and say we're done
+                writeStream.on('finish', () => {
+                    resolve(filePath);
+                });
+                //if anything does wrong with the write stream, reject the promise
+                writeStream.on('error', (error) => {
+                    reject(error);
+                });
+
+                request.getStream(requestParams).on('error', (err) => {
+                    reject(err);
+                }).on('response', (response) => {
+                    if (response.statusCode !== 200) {
+                        return reject(new Error('Invalid response code: ' + response.statusCode));
+                    }
+                }).pipe(writeStream);
             });
-            if (!writeStream) {
-                reject(new Error(`Unable to create write stream for "${filePath}"`));
+        } finally {
+            await this.closeStream(writeStream);
+        }
+    }
+
+    /**
+     * Close a file stream and wait for its file handle to actually be released. `close()` is async (it waits for a pending
+     * `open` first), so not waiting leaves an `open` in flight that can fail later as an uncaught error, or keep the file
+     * locked so Windows can't move or delete it. Never throws: a missing stream, a failed open/close, or a `close()` that
+     * throws all count as released.
+     */
+    private closeStream(stream: { close: (callback?: (err?: Error) => void) => void; on?: (event: 'error', listener: (err: Error) => void) => unknown } | undefined): Promise<void> {
+        return new Promise<void>((resolve) => {
+            if (!stream) {
+                resolve();
                 return;
             }
-            //when the file has finished writing to disk, we can finally resolve and say we're done
-            writeStream.on('finish', () => {
-                resolve(filePath);
-            });
-            //if anything does wrong with the write stream, reject the promise
-            writeStream.on('error', (error) => {
-                reject(error);
-            });
-
-            request.getStream(requestParams).on('error', (err) => {
-                reject(err);
-            }).on('response', (response) => {
-                if (response.statusCode !== 200) {
-                    return reject(new Error('Invalid response code: ' + response.statusCode));
-                }
-            }).pipe(writeStream);
-
-        }).finally(() => {
             try {
-                writeStream.close();
-            } catch { }
+                //we're discarding the stream, so a late error (e.g. its pending `open` failing) is irrelevant. Without a
+                //listener it would be thrown as an uncaught error (a WriteStream's `close(callback)` doesn't add one)
+                stream.on?.('error', () => { });
+                //the callback runs once the stream is closed, also when it was already closed or its open/close failed
+                stream.close(() => resolve());
+            } catch (e) {
+                this.logger.warn('Error closing stream', e);
+                resolve();
+            }
         });
     }
 

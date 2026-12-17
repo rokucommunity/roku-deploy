@@ -75,7 +75,7 @@ describe('required options', () => {
                     cb();
                 }
             },
-            close: () => { }
+            close: (callback?: () => void) => callback?.()
         } as any);
         //`request` is a class instance, so its methods live on the prototype
         for (const name of Object.getOwnPropertyNames(Object.getPrototypeOf(request)).filter(x => x !== 'constructor')) {
