@@ -3215,6 +3215,13 @@ describe('RokuDeploy', () => {
             let parsedManifest = rokuDeploy.parseManifestFromString('title=App\nempty_value=');
             expect(parsedManifest.empty_value).to.equal('');
         });
+
+        it('parses CRLF manifests without keeping the carriage return', () => {
+            let parsedManifest = rokuDeploy.parseManifestFromString('title=App\r\n# title=Old\r\nmajor_version=3\r\nempty_value=\r\n');
+            expect(parsedManifest.title).to.equal('App');
+            expect(parsedManifest.major_version).to.equal('3');
+            expect(parsedManifest.empty_value).to.equal('');
+        });
     });
 
     describe('stringifyManifest', () => {

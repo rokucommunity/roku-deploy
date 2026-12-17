@@ -1493,7 +1493,8 @@ export class RokuDeploy {
         manifestData.lineCount = manifestLines.length;
         manifestLines.forEach((line, index) => {
             //anchored to match how Roku reads the manifest: `#` lines are comments, and the key must start the line (Roku doesn't trim leading whitespace)
-            let match = /^(\w+)=(.*)$/.exec(line);
+            //`\r?` so CRLF manifests still parse (`.` never matches `\r`)
+            let match = /^(\w+)=(.*?)\r?$/.exec(line);
             if (match) {
                 let key = match[1];
                 manifestData[key] = match[2];
