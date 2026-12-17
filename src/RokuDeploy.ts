@@ -2767,7 +2767,9 @@ export class RokuDeploy {
         manifestData.keyIndexes = {};
         manifestData.lineCount = manifestLines.length;
         manifestLines.forEach((line, index) => {
-            let match = /(\w+)=(.+)/.exec(line);
+            //anchored to match how Roku reads the manifest: `#` lines are comments, and the key must start the line (Roku doesn't trim leading whitespace)
+            //`\r?` so CRLF manifests still parse (`.` never matches `\r`)
+            let match = /^(\w+)=(.*?)\r?$/.exec(line);
             if (match) {
                 let key = match[1];
                 manifestData[key] = match[2];
@@ -2868,7 +2870,7 @@ export interface CaptureScreenshotOptions extends BaseRequestOptions {
 
     /**
      * The directory where screenshots should be saved when `out` is `true`.
-     * Defaults to the OS temp directory.
+     * Defaults to `<os temp>/roku-deploy/screenshots`, or `~/.roku-deploy/screenshots` if that isn't writable.
      */
     screenshotDir?: string;
 
