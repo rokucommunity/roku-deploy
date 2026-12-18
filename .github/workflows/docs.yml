@@ -6,13 +6,16 @@ on:
       - master
       #every version's branch (v4, v5, ...)
       - 'v[0-9]+'
+      #TEMPORARY: deploy the docs PR's branch so the site can be reviewed live. Remove before merging
+      - add-docs-website
   workflow_dispatch:
 
 jobs:
   #a push to another version's branch (or a manual run from one) runs this workflow on master instead,
   #so the site is always built and deployed by master's copy of this workflow
   run-on-master:
-    if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+    #(TEMPORARY: the docs PR's branch builds and deploys itself, because master does not have this workflow yet)
+    if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch) && github.ref != 'refs/heads/add-docs-website'
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -23,7 +26,8 @@ jobs:
         run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH"
 
   build:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    #(TEMPORARY: also build the docs PR's branch. Remove `|| ...` before merging)
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref == 'refs/heads/add-docs-website'
     runs-on: ubuntu-latest
     permissions:
       contents: read
