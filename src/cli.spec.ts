@@ -10,6 +10,7 @@ import { RekeyDeviceCommand } from './commands/RekeyDeviceCommand';
 import { CreateSignedPackageCommand } from './commands/CreateSignedPackageCommand';
 import { DeleteDevChannelCommand } from './commands/DeleteDevChannelCommand';
 import { RebootCommand } from './commands/RebootCommand';
+import { CheckForUpdateCommand } from './commands/CheckForUpdateCommand';
 import { CaptureScreenshotCommand } from './commands/CaptureScreenshotCommand';
 import { GetDeviceInfoCommand } from './commands/GetDeviceInfoCommand';
 import { GetDevIdCommand } from './commands/GetDevIdCommand';
@@ -1105,6 +1106,31 @@ describe('cli', function cli() {
 
             expect(rebootStub.getCall(0).args[0]).to.include({ wait: false, waitTimeout: 5000 });
             expect(logStub.getCall(1).args[0]).to.equal('Reboot requested');
+        });
+    });
+
+    describe('checkForUpdate', () => {
+        let logStub: sinon.SinonStub;
+
+        beforeEach(() => {
+            logStub = sinon.stub(console, 'log');
+        });
+
+        it('prints what the device said about the update check', async () => {
+            const stub = sinon.stub(rokuDeploy, 'checkForUpdate').resolves({ rokuMessages: { successes: ['Checked for updates'], infos: ['Your device is up to date'], errors: [] } });
+
+            await new CheckForUpdateCommand().run({ cwd: tempDir, config: false, host: '1.2.3.4', password: 'pass' });
+
+            expect(stub.getCall(0).args[0]).to.eql({ device: { host: '1.2.3.4' }, password: 'pass' });
+            expect(logStub.getCall(0).args[0]).to.equal('Checked for updates\nYour device is up to date');
+        });
+
+        it('says the check was requested when the device sends no messages', async () => {
+            sinon.stub(rokuDeploy, 'checkForUpdate').resolves({ rokuMessages: { successes: [], infos: [], errors: [] } });
+
+            await new CheckForUpdateCommand().run({ cwd: tempDir, config: false, host: '1.2.3.4', password: 'pass' });
+
+            expect(logStub.getCall(0).args[0]).to.equal('Update check requested');
         });
     });
 

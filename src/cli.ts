@@ -10,6 +10,7 @@ import { RekeyDeviceCommand } from './commands/RekeyDeviceCommand';
 import { CreateSignedPackageCommand } from './commands/CreateSignedPackageCommand';
 import { DeleteDevChannelCommand } from './commands/DeleteDevChannelCommand';
 import { RebootCommand } from './commands/RebootCommand';
+import { CheckForUpdateCommand } from './commands/CheckForUpdateCommand';
 import { CaptureScreenshotCommand } from './commands/CaptureScreenshotCommand';
 import { GetDeviceInfoCommand } from './commands/GetDeviceInfoCommand';
 import { GetDevIdCommand } from './commands/GetDevIdCommand';
@@ -252,6 +253,17 @@ void yargs
             .option('waitTimeout', { type: 'number', description: 'How long --wait polls before giving up, in milliseconds', demandOption: false, defaultDescription: '120000' });
     }), (args: any) => {
         return new RebootCommand().run(args);
+    })
+
+    .command('checkForUpdate', ...withConfigHints('checkForUpdate', 'Ask a Roku to check for a software update. A device that finds one may reboot to install it', (builder) => {
+        return builder
+            .option('host', { type: 'string', description: 'The IP Address of the target Roku', demandOption: false, conflicts: ['esn', 'instanceUrl'] })
+            .option('esn', { type: 'string', description: 'The serial number (ESN) of a Roku Cloud Emulator (RCE) device (instead of --host)', demandOption: false, conflicts: ['instanceUrl'] })
+            .option('instanceUrl', { type: 'string', description: 'The instance api url of a running RCE device (instead of --host or --esn)', demandOption: false })
+            .option('rceToken', { type: 'string', description: 'The RCE bearer token used with --esn or --instanceUrl. Falls back to "rceToken" in rokudeploy.json', demandOption: false })
+            .option('password', { type: 'string', description: 'The password of the target Roku', demandOption: false });
+    }), (args: any) => {
+        return new CheckForUpdateCommand().run(args);
     })
 
     .command('screenshot', ...withConfigHints('screenshot', 'Take a screenshot', (builder) => {
