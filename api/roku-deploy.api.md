@@ -1264,7 +1264,11 @@ export interface RceVideoSignalingOffer {
 }
 
 // @public (undocumented)
-export type RebootDeviceOptions = BaseRequestOptions;
+export interface RebootDeviceOptions extends BaseRequestOptions {
+    ecpPort?: number;
+    wait?: boolean;
+    waitTimeout?: number;
+}
 
 // @public (undocumented)
 export interface RebootDeviceResult {
@@ -1435,7 +1439,6 @@ export class RokuDeploy {
     listSideloadedPlugins(options: ListSideloadedPluginsOptions): Promise<RokuPlugin[]>;
     loadConfigFile(options?: LoadConfigFileOptions): RokuDeployOptions;
     readonly logger: typeof logger;
-    // (undocumented)
     rebootDevice(options: RebootDeviceOptions): Promise<RebootDeviceResult>;
     rekeyDevice(options: RekeyDeviceOptions): Promise<void>;
     resolveFilesArray(options: ResolveFilesArrayOptions): Promise<StandardizedFileEntry[]>;

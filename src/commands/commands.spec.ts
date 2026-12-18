@@ -291,8 +291,7 @@ const specs: CommandSpec[] = [
     },
     { name: 'squash', run: args => new ConvertToSquashfsCommand().run(args), method: 'convertToSquashfs', stubs: ['convertToSquashfs'], tier: 'request', fields: [], translations: [] },
     { name: 'deleteDevChannel', run: args => new DeleteDevChannelCommand().run(args), method: 'deleteDevChannel', stubs: ['deleteDevChannel'], tier: 'request', fields: [], translations: [] },
-    //the wait is covered in cli.spec, here only the reboot request's options are checked
-    { name: 'reboot', run: args => new RebootCommand().run(args), args: { wait: false }, method: 'rebootDevice', stubs: ['rebootDevice'], tier: 'request', fields: [], translations: [] },
+    { name: 'reboot', run: args => new RebootCommand().run(args), method: 'rebootDevice', stubs: ['rebootDevice'], tier: 'request', fields: [ecpPortField, { option: 'wait', cli: ['wait', false] }, { option: 'waitTimeout', cli: ['waitTimeout', 5000] }], translations: [] },
     { name: 'getDeviceInfo', run: args => new GetDeviceInfoCommand().run(args), method: 'getDeviceInfo', stubs: ['getDeviceInfo'], resolves: { 'device-id': '1234' }, tier: 'ecp', fields: [{ option: 'enhance', cli: ['enhance', true] }], translations: [] },
     { name: 'getDevId', run: args => new GetDevIdCommand().run(args), method: 'getDevId', stubs: ['getDevId'], tier: 'ecp', fields: [], translations: [] },
     { name: 'keyPress', run: args => new KeyPressCommand().run(args), method: 'keyPress', stubs: ['keyPress'], tier: 'ecp', fields: [{ option: 'key', cli: ['key', 'Home'] }], translations: [] },

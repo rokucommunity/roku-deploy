@@ -249,7 +249,7 @@ void yargs
             .option('ecpPort', { type: 'number', description: 'The port used to check that the device is back online', demandOption: false })
             .option('timeout', { type: 'number', description: 'The timeout for the reboot request, in milliseconds', demandOption: false })
             .option('wait', { type: 'boolean', description: 'Wait for the device to go offline and come back online before exiting. Use --no-wait to exit right after the reboot is requested', demandOption: false, defaultDescription: 'true' })
-            .option('waitTimeout', { type: 'number', description: 'How long --wait polls before giving up, in seconds', demandOption: false, defaultDescription: '120' });
+            .option('waitTimeout', { type: 'number', description: 'How long --wait polls before giving up, in milliseconds', demandOption: false, defaultDescription: '120000' });
     }), (args: any) => {
         return new RebootCommand().run(args);
     })

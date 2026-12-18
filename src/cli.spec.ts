@@ -10,7 +10,6 @@ import { RekeyDeviceCommand } from './commands/RekeyDeviceCommand';
 import { CreateSignedPackageCommand } from './commands/CreateSignedPackageCommand';
 import { DeleteDevChannelCommand } from './commands/DeleteDevChannelCommand';
 import { RebootCommand } from './commands/RebootCommand';
-import { EcpNetworkAccessModeDisabledError } from './Errors';
 import { CaptureScreenshotCommand } from './commands/CaptureScreenshotCommand';
 import { GetDeviceInfoCommand } from './commands/GetDeviceInfoCommand';
 import { GetDevIdCommand } from './commands/GetDevIdCommand';
@@ -1084,148 +1083,28 @@ describe('cli', function cli() {
     });
 
     describe('reboot', () => {
-        const run = (args: Record<string, any> = {}) => new RebootCommand().run({ cwd: tempDir, config: false, host: '1.2.3.4', password: 'pass', ...args });
+        let logStub: sinon.SinonStub;
         let rebootStub: sinon.SinonStub;
-        let deviceInfoStub: sinon.SinonStub;
-        let pluginsStub: sinon.SinonStub;
-        let sleepStub: sinon.SinonStub;
 
         beforeEach(() => {
-            sinon.stub(console, 'log');
-            sleepStub = sinon.stub(util, 'sleep').resolves();
+            logStub = sinon.stub(console, 'log');
             rebootStub = sinon.stub(rokuDeploy, 'rebootDevice').resolves({ rokuMessages: {} as any });
-            deviceInfoStub = sinon.stub(rokuDeploy, 'getDeviceInfo');
-            pluginsStub = sinon.stub(rokuDeploy, 'listSideloadedPlugins').resolves([]);
         });
 
-        it('reads the uptime, requests the reboot, then waits for the uptime to drop', async () => {
-            deviceInfoStub.onCall(0).resolves({ uptime: 500 });
-            //still up and still counting, so not rebooted yet
-            deviceInfoStub.onCall(1).resolves({ uptime: 503 });
-            deviceInfoStub.onCall(2).rejects(new Error('offline'));
-            deviceInfoStub.onCall(3).resolves({ uptime: 4 });
+        it('reboots the device and says when it has rebooted', async () => {
+            await new RebootCommand().run({ cwd: tempDir, config: false, host: '1.2.3.4', password: 'pass' });
 
-            await run();
-
+            //waiting is left to the library default
             expect(rebootStub.getCall(0).args[0]).to.eql({ device: { host: '1.2.3.4' }, password: 'pass' });
-            expect(deviceInfoStub.getCall(0).calledBefore(rebootStub.getCall(0))).to.be.true;
-            expect(rebootStub.getCall(0).calledBefore(deviceInfoStub.getCall(1))).to.be.true;
-            expect(deviceInfoStub.callCount).to.equal(4);
-            expect(deviceInfoStub.getCall(0).args[0]).to.eql({ device: { host: '1.2.3.4' }, enhance: true, timeout: 3000 });
-            expect(pluginsStub.callCount).to.equal(1);
-            expect(pluginsStub.getCall(0).args[0]).to.eql({ device: { host: '1.2.3.4' }, password: 'pass', timeout: 3000 });
-            //the device is given a moment to settle once it is back
-            expect(sleepStub.lastCall.args[0]).to.equal(5000);
+            expect(logStub.getCall(0).args[0]).to.equal('Rebooting the device...');
+            expect(logStub.getCall(1).args[0]).to.equal('The device has rebooted');
         });
 
-        it('keeps waiting while the installer is not answering yet', async () => {
-            deviceInfoStub.onCall(0).resolves({ uptime: 500 });
-            deviceInfoStub.resolves({ uptime: 4 });
-            pluginsStub.onCall(0).rejects(new Error('installer not ready'));
-            pluginsStub.onCall(1).resolves([]);
+        it('passes --no-wait and --waitTimeout through, and says the reboot was only requested', async () => {
+            await new RebootCommand().run({ cwd: tempDir, config: false, host: '1.2.3.4', password: 'pass', wait: false, waitTimeout: 5000 });
 
-            await run();
-
-            expect(pluginsStub.callCount).to.equal(2);
-        });
-
-        it('recognizes the reboot by the device going offline when it does not report uptime', async () => {
-            deviceInfoStub.onCall(0).resolves({});
-            //answering again, but it never went down, so this is still the pre-reboot device
-            deviceInfoStub.onCall(1).resolves({});
-            deviceInfoStub.onCall(2).rejects(new Error('offline'));
-            deviceInfoStub.onCall(3).resolves({});
-
-            await run();
-
-            expect(deviceInfoStub.callCount).to.equal(4);
-            expect(pluginsStub.callCount).to.equal(1);
-        });
-
-        it('falls back to the device going offline when the uptime stops being reported', async () => {
-            deviceInfoStub.onCall(0).resolves({ uptime: 500 });
-            deviceInfoStub.onCall(1).rejects(new Error('offline'));
-            deviceInfoStub.onCall(2).resolves({});
-
-            await run();
-
-            expect(pluginsStub.callCount).to.equal(1);
-        });
-
-        it('still waits when the uptime cannot be read before the reboot', async () => {
-            deviceInfoStub.onCall(0).rejects(new Error('slow to answer'));
-            deviceInfoStub.onCall(1).rejects(new Error('offline'));
-            deviceInfoStub.onCall(2).resolves({ uptime: 4 });
-
-            await run();
-
-            expect(rebootStub.callCount).to.equal(1);
-            expect(pluginsStub.callCount).to.equal(1);
-        });
-
-        it('treats a device that refuses ecp requests as answering', async () => {
-            deviceInfoStub.onCall(0).resolves({});
-            deviceInfoStub.onCall(1).rejects(new Error('offline'));
-            deviceInfoStub.onCall(2).rejects(new EcpNetworkAccessModeDisabledError('disabled', { httpDetails: {} } as any));
-
-            await run();
-
-            expect(pluginsStub.callCount).to.equal(1);
-        });
-
-        it('uses the ecpPort and installer options from the cli, then from rokudeploy.json', async () => {
-            deviceInfoStub.onCall(0).resolves({ uptime: 500 });
-            deviceInfoStub.resolves({ uptime: 4 });
-            await run({ ecpPort: 9999, username: 'rokudev', packagePort: 8080 });
-            expect(deviceInfoStub.getCall(1).args[0].ecpPort).to.equal(9999);
-            expect(pluginsStub.getCall(0).args[0]).to.include({ username: 'rokudev', packagePort: 8080 });
-
-            deviceInfoStub.resetHistory();
-            fsExtra.outputJsonSync(`${tempDir}/rokudeploy.json`, { host: '1.2.3.4', password: 'pass', ecpPort: 8888 });
-            await new RebootCommand().run({ cwd: tempDir });
-            expect(deviceInfoStub.getCall(0).args[0].ecpPort).to.equal(8888);
-        });
-
-        it('returns right after the reboot is requested with --no-wait', async () => {
-            await run({ wait: false });
-            expect(rebootStub.callCount).to.equal(1);
-            expect(deviceInfoStub.callCount).to.equal(0);
-            expect(pluginsStub.callCount).to.equal(0);
-        });
-
-        it('does not wait when the reboot request fails', async () => {
-            deviceInfoStub.resolves({ uptime: 500 });
-            rebootStub.rejects(new Error('unsupported firmware'));
-            await expectThrowsAsync(run(), 'unsupported firmware');
-            //only the read before the request
-            expect(deviceInfoStub.callCount).to.equal(1);
-            expect(pluginsStub.callCount).to.equal(0);
-        });
-
-        it('throws when the timeout is already up', async () => {
-            deviceInfoStub.rejects(new Error('offline'));
-            await expectThrowsAsync(
-                run({ waitTimeout: 0 }),
-                'Timed out after 0 seconds waiting for the device to reboot and come back online'
-            );
-        });
-
-        it('includes the last error when the device does not come back before the timeout', async () => {
-            deviceInfoStub.rejects(new Error('offline'));
-            //each wait between polls moves the clock forward, so the deadline passes without real waiting
-            const clock = sinon.useFakeTimers({ now: 0, toFake: ['Date'] });
-            sleepStub.callsFake(() => {
-                clock.tick(60_000);
-                return Promise.resolve();
-            });
-            try {
-                await expectThrowsAsync(
-                    run({ waitTimeout: 120 }),
-                    'Timed out after 120 seconds waiting for the device to reboot and come back online. Last error: offline'
-                );
-            } finally {
-                clock.restore();
-            }
+            expect(rebootStub.getCall(0).args[0]).to.include({ wait: false, waitTimeout: 5000 });
+            expect(logStub.getCall(1).args[0]).to.equal('Reboot requested');
         });
     });
 

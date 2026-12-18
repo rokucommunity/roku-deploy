@@ -92,8 +92,23 @@ export class RokuDeploy {
          * Long-running on-device operations that upload or build: sideload, package, convert to
          * squashfs, rekey.
          */
-        extended: 300_000
+        extended: 300_000,
+        /**
+         * How long `rebootDevice` waits for the device to reboot and come back, when `wait` is on. A reboot
+         * can take a couple of minutes.
+         */
+        rebootWait: 120_000
     };
+
+    /**
+     * How often `rebootDevice` polls the device while waiting, which is also how long one poll waits for an answer.
+     */
+    private static readonly rebootPollIntervalMs = 3000;
+
+    /**
+     * How long `rebootDevice` waits once the device answers again, because some devices are not fully ready yet.
+     */
+    private static readonly rebootSettleMs = 5000;
 
     /**
      * Network error codes that mean the request never reached a live endpoint (host gone,
@@ -841,6 +856,8 @@ export class RokuDeploy {
     }
 
     /**
+     * Reboot the device. By default this resolves once the device has rebooted and is ready again; pass
+     * `wait: false` to resolve as soon as the device accepts the reboot request.
      * @public
      */
     public async rebootDevice(options: RebootDeviceOptions): Promise<RebootDeviceResult> {
@@ -865,6 +882,9 @@ export class RokuDeploy {
             );
         }
 
+        //a finished reboot shows as the uptime dropping below what it is now
+        const baselineUptime = parseInt(deviceInfo.uptime ?? '', 10);
+
         const response = await this.withRceInstanceUrlRetry(deviceConfig, async () => {
             return this.doPostRequest({
                 ...(await this.generateBaseRequestOptions('plugin_swup', deviceConfig, options)),
@@ -874,7 +894,65 @@ export class RokuDeploy {
                 }
             });
         });
+
+        if (options.wait ?? true) {
+            await this.waitForDeviceReboot(options, Number.isNaN(baselineUptime) ? undefined : baselineUptime);
+        }
         return { rokuMessages: this.getRokuMessagesFromResponseBody(response.body) };
+    }
+
+    /**
+     * Wait for a device that was just told to reboot to be back and ready. The reboot is recognized by the uptime
+     * dropping below `baselineUptime`, or, when the device does not report uptime, by the device having stopped
+     * answering at some point. ECP answers before the installer does, so both must respond before this returns.
+     */
+    private async waitForDeviceReboot(options: RebootDeviceOptions, baselineUptime: number | undefined): Promise<void> {
+        const waitTimeout = options.waitTimeout ?? RokuDeploy.timeouts.rebootWait;
+        const deadline = Date.now() + waitTimeout;
+        let sawOffline = false;
+        let lastError: Error | undefined;
+
+        //undefined when the device did not answer
+        const probeEcp = async () => {
+            try {
+                const info = await this.getDeviceInfo({ ...options, timeout: RokuDeploy.rebootPollIntervalMs });
+                const uptime = parseInt(info.uptime ?? '', 10);
+                return { uptime: Number.isNaN(uptime) ? undefined : uptime };
+            } catch (e) {
+                //a device with ECP disabled still answers, it just refuses the request
+                if (e instanceof EcpNetworkAccessModeDisabledError) {
+                    return { uptime: undefined };
+                }
+                lastError = e as Error;
+                return undefined;
+            }
+        };
+
+        while (Date.now() < deadline) {
+            const ecp = await probeEcp();
+            if (!ecp) {
+                sawOffline = true;
+            } else {
+                const rebooted = baselineUptime !== undefined && ecp.uptime !== undefined
+                    ? ecp.uptime < baselineUptime
+                    : sawOffline;
+                if (rebooted) {
+                    try {
+                        await this.listSideloadedPlugins({ ...options, timeout: RokuDeploy.rebootPollIntervalMs });
+                        await util.sleep(RokuDeploy.rebootSettleMs);
+                        return;
+                    } catch (e) {
+                        lastError = e as Error;
+                    }
+                }
+            }
+            await util.sleep(RokuDeploy.rebootPollIntervalMs);
+        }
+        throw new DeviceUnreachableError(
+            `Timed out after ${waitTimeout}ms waiting for the device to reboot and come back online`,
+            undefined,
+            lastError
+        );
     }
 
     /**
@@ -3374,7 +3452,21 @@ export type DeleteDevChannelOptions = BaseRequestOptions;
 /**
  * @public
  */
-export type RebootDeviceOptions = BaseRequestOptions;
+export interface RebootDeviceOptions extends BaseRequestOptions {
+    /**
+     * Wait for the device to finish rebooting before resolving. Defaults to `true`.
+     */
+    wait?: boolean;
+    /**
+     * How long to wait for the device to reboot and come back, in milliseconds. Defaults to 120000 (2 minutes).
+     * Only used when `wait` is on.
+     */
+    waitTimeout?: number;
+    /**
+     * The ECP port used to check that the device is back. Defaults to 8060.
+     */
+    ecpPort?: number;
+}
 
 /**
  * @public
