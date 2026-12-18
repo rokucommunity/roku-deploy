@@ -9,7 +9,7 @@
 const pattern = /const onInputMouseEnter = useCallback\(\(\) => \{\s*loadIndex\(\);\s*\}, \[loadIndex\]\);/;
 
 const preload = `
-    //(added by website/scripts/search-preload-loader.cjs) load search in the background once the page is idle.
+    //(added by docs/scripts/search-preload-loader.cjs) load search in the background once the page is idle.
     //A failed background load shouldn't surface as an uncaught error (i.e. the dev server before its search index is built)
     useEffect(() => {
         const preload = () => {
@@ -25,7 +25,7 @@ const preload = `
 
 module.exports = function searchPreloadLoader(source) {
     if (!pattern.test(source)) {
-        throw new Error('search-preload-loader: the search plugin\'s SearchBar.jsx changed, so search can\'t be preloaded. See website/scripts/search-preload-loader.cjs');
+        throw new Error('search-preload-loader: the search plugin\'s SearchBar.jsx changed, so search can\'t be preloaded. See docs/scripts/search-preload-loader.cjs');
     }
     return source.replace(pattern, (match) => match + preload);
 };

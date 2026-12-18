@@ -2,7 +2,7 @@
  * The docs sidebar, driven by `docs/sidebar.json`.
  *
  * The sidebar order is also the order of the "Previous" / "Next" buttons, so it should read like a book.
- * docs/sidebar.json lives next to the markdown (not in the website tooling), so every version branch owns its own order.
+ * docs/sidebar.json lives next to the markdown (not in the site tooling), so every version branch owns its own order.
  * Its top-level `items` are pages (like the introduction) or categories of pages. A page's `file` is the markdown file's
  * path within docs/ (i.e. `language-features/classes.md`).
  *
@@ -18,6 +18,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const sidebarFileName = 'sidebar.json';
+
+/**
+ * The folders at the top of docs/ that hold the site tooling and its generated files, not pages. Skipped when looking for docs.
+ */
+export const nonDocsFolders = ['node_modules', 'build', '.versions', '.docusaurus', '.grammars', 'grammars', 'scripts', 'src', 'static'];
 
 /**
  * Where a page goes when nothing hints at where it belongs. It's a holding spot: CI fails while this checkout's
@@ -55,6 +60,9 @@ export function findDocs(docsDir, prefix = '') {
     for (const entry of fs.readdirSync(path.join(docsDir, prefix), { withFileTypes: true })) {
         const relativePath = prefix + entry.name;
         if (entry.isDirectory()) {
+            if (prefix === '' && nonDocsFolders.includes(entry.name)) {
+                continue;
+            }
             docs.push(...findDocs(docsDir, relativePath + '/'));
         } else if (/\.mdx?$/i.test(entry.name) && !entry.name.startsWith('_')) {
             const contents = fs.readFileSync(path.join(docsDir, relativePath), 'utf8');

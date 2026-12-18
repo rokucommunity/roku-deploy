@@ -1,5 +1,5 @@
 /**
- * The list of docs versions (v0, v1, ...), loaded at runtime from /brighterscript/versions.json (written by the host build),
+ * The list of docs versions (v0, v1, ...), loaded at runtime from /roku-deploy/versions.json (written by the host build),
  * so a version built from an older commit still knows about versions added after it.
  * Until it loads (or if it's not there), it's the list this version was built with.
  */

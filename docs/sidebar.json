@@ -25,6 +25,7 @@
                 { "file": "reference/user-agent.md" },
                 { "file": "reference/troubleshooting.md" }
             ]
-        }
+        },
+        { "file": "contributing.md" }
     ]
 }

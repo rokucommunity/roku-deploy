@@ -1,17 +1,17 @@
 /**
  * Builds and runs the docs site.
  *
- *   node scripts/site.mjs start   dev server: this checkout's docs live (at /brighterscript/<this version>/), plus every other
+ *   node scripts/site.mjs start   dev server: this checkout's docs live (at /roku-deploy/<this version>/), plus every other
  *                                 version built from its branch in the background (rebuilt on every start), and a
  *                                 search index that's rebuilt in the background as you edit
- *   node scripts/site.mjs build   the full site: every version in doc-versions.json, side by side, into website/build
+ *   node scripts/site.mjs build   the full site: every version in doc-versions.json, side by side, into docs/build
  *   node scripts/site.mjs serve   serve that full build locally, like production
  *
  * How the full build works:
  *   - Every version is its own independent Docusaurus site, built by that version's own checkout of the repo.
  *   - This checkout builds itself into build/<this version>/ by running its own `npm run build-docs` with the contract args below.
  *   - Every other version is cloned at the newest commit of its branch (`branch` in doc-versions.json, i.e. `origin/v1`)
- *     into website/.versions/<name>/, and built there the exact same way (after `npm ci`), writing straight into build/<name>/.
+ *     into docs/.versions/<name>/, and built there the exact same way (after `npm ci`), writing straight into build/<name>/.
  *   - Then the shared files are written: build/versions.json (read by the version dropdown), build/index.html (redirects to the
  *     current version) and build/404.html.
  *   - Any version that can't be built (no branch, or no docs/ folder) fails the whole build.
@@ -20,7 +20,7 @@
  * its site tooling, restructure it, or even switch site generators. From the version's repo root:
  *
  *     npm ci
- *     npm run build-docs -- --base-url /brighterscript/v1/ --out-dir <path> [--edit-branch v1]
+ *     npm run build-docs -- --base-url /roku-deploy/v1/ --out-dir <path> [--edit-branch v1]
  *
  *   builds ONLY that version:
  *     --base-url     the url the site is served at
@@ -39,16 +39,16 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import zlib from 'node:zlib';
-import { versions, localVersionName, localDocsDir, rootBaseUrl, siteUrl, repoDir, websiteDir } from '../versions.mjs';
+import { versions, localVersionName, localDocsDir, rootBaseUrl, siteUrl, repoDir, toolingDir } from '../versions.mjs';
 import { grammarPath, fallbackGrammarPath } from '../code-highlighting.mjs';
-import { syncSidebarFile, otherCategoryLabel } from '../sidebar.mjs';
+import { syncSidebarFile, otherCategoryLabel, nonDocsFolders } from '../sidebar.mjs';
 
-const buildDir = path.join(websiteDir, 'build');
-//`npm run docs`: the other versions' sites (and the shared files), served at /brighterscript/
-const devSitesDir = path.join(websiteDir, '.versions', 'sites');
+const buildDir = path.join(toolingDir, 'build');
+//`npm run docs`: the other versions' sites (and the shared files), served at /roku-deploy/
+const devSitesDir = path.join(toolingDir, '.versions', 'sites');
 //`npm run docs`: files for THIS version that change while the dev server runs (pages.json, search-index.json), served at
-///brighterscript/<this version>/. The dev server reloads the page when they change
-const devLiveDir = path.join(websiteDir, '.versions', 'live');
+///roku-deploy/<this version>/. The dev server reloads the page when they change
+const devLiveDir = path.join(toolingDir, '.versions', 'live');
 
 function git(args, options = {}) {
     return execFileSync('git', args, { cwd: repoDir, maxBuffer: 100 * 1024 * 1024, ...options });
@@ -75,10 +75,10 @@ function npm(args, options) {
     }
 }
 
-const docusaurusBin = path.join(websiteDir, 'node_modules', '@docusaurus', 'core', 'bin', 'docusaurus.mjs');
+const docusaurusBin = path.join(toolingDir, 'node_modules', '@docusaurus', 'core', 'bin', 'docusaurus.mjs');
 
 function docusaurus(args, env = {}) {
-    run(process.execPath, [docusaurusBin, ...args], { cwd: websiteDir, shell: false, env: { ...process.env, ...env } });
+    run(process.execPath, [docusaurusBin, ...args], { cwd: toolingDir, shell: false, env: { ...process.env, ...env } });
 }
 
 /**
@@ -86,7 +86,7 @@ function docusaurus(args, env = {}) {
  */
 function docusaurusAsync(args, env = {}) {
     return new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, [docusaurusBin, ...args], { cwd: websiteDir, stdio: 'inherit', env: { ...process.env, ...env } });
+        const child = spawn(process.execPath, [docusaurusBin, ...args], { cwd: toolingDir, stdio: 'inherit', env: { ...process.env, ...env } });
         child.on('error', reject);
         child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`docusaurus ${args[0]} exited with code ${code}`))));
     });
@@ -115,9 +115,9 @@ function createLinkedSiteDir(siteDir) {
     fs.mkdirSync(siteDir, { recursive: true });
     for (const name of linkNames) {
         //(junctions, since they don't need admin rights on windows)
-        fs.symlinkSync(path.join(websiteDir, name), path.join(siteDir, name), 'junction');
+        fs.symlinkSync(path.join(toolingDir, name), path.join(siteDir, name), 'junction');
     }
-    fs.copyFileSync(path.join(websiteDir, 'package.json'), path.join(siteDir, 'package.json'));
+    fs.copyFileSync(path.join(toolingDir, 'package.json'), path.join(siteDir, 'package.json'));
     return siteDir;
 }
 
@@ -125,7 +125,7 @@ function createLinkedSiteDir(siteDir) {
  * The `docusaurus build` args to build a linked site folder (see createLinkedSiteDir) into outDir
  */
 function docusaurusBuildArgs(siteDir, outDir) {
-    return ['build', siteDir, '--config', path.join(websiteDir, 'docusaurus.config.js'), '--out-dir', outDir];
+    return ['build', siteDir, '--config', path.join(toolingDir, 'docusaurus.config.js'), '--out-dir', outDir];
 }
 
 /**
@@ -134,7 +134,7 @@ function docusaurusBuildArgs(siteDir, outDir) {
  * It rebuilds a few seconds after you stop editing docs/, so search keeps up with your edits.
  */
 function keepSearchIndexUpToDate() {
-    const siteDir = createLinkedSiteDir(path.join(websiteDir, '.versions', 'search-site'));
+    const siteDir = createLinkedSiteDir(path.join(toolingDir, '.versions', 'search-site'));
     const outDir = path.join(siteDir, 'build');
     const logPath = path.join(siteDir, 'build.log');
 
@@ -149,7 +149,7 @@ function keepSearchIndexUpToDate() {
         const startedAt = Date.now();
         const log = fs.openSync(logPath, 'w');
         running = spawn(process.execPath, [docusaurusBin, ...docusaurusBuildArgs(siteDir, outDir)], {
-            cwd: websiteDir,
+            cwd: toolingDir,
             stdio: ['ignore', log, log],
             //(a broken link you're in the middle of fixing shouldn't block search)
             env: { ...process.env, DOCS_STRICT_LINKS: 'false' }
@@ -176,7 +176,12 @@ function keepSearchIndexUpToDate() {
     build();
 
     let timer;
-    fs.watch(localDocsDir, { recursive: true }, () => {
+    fs.watch(localDocsDir, { recursive: true }, (eventType, filename) => {
+        //docs/ also holds the site tooling and everything the builds write, which must not start another build
+        const [topLevel] = (filename ?? '').split(/[\\/]/);
+        if (nonDocsFolders.includes(topLevel) || topLevel === 'package.json' || topLevel === 'package-lock.json') {
+            return;
+        }
         clearTimeout(timer);
         timer = setTimeout(build, 3000);
     });
@@ -184,7 +189,7 @@ function keepSearchIndexUpToDate() {
 
 /**
  * Download the latest BrightScript TextMate grammar from the vscode extension, so code blocks are highlighted exactly like VS Code does.
- * Falls back to the copy committed in website/grammars/ if the download fails
+ * Falls back to the copy committed in docs/grammars/ if the download fails
  */
 async function downloadGrammar() {
     const url = 'https://raw.githubusercontent.com/rokucommunity/vscode-brightscript-language/master/syntaxes/brightscript.tmLanguage.json';
@@ -259,7 +264,7 @@ function buildOtherVersion(version, outDir) {
     const source = `${branch.name} (${branch.commit.substring(0, 8)})`;
     console.log(`\n[site] ${version.name}: building from ${source}`);
 
-    const cloneDir = path.join(websiteDir, '.versions', version.name);
+    const cloneDir = path.join(toolingDir, '.versions', version.name);
     fs.rmSync(cloneDir, { recursive: true, force: true });
     //fetch that exact ref from this repo (a plain clone only brings along local branches and tags, not `origin/*`)
     git(['init', '--quiet', cloneDir], { stdio: 'inherit' });
@@ -289,7 +294,7 @@ function buildVersionWithOurTooling(version, source, cloneDir, outDir) {
 
     //skips transpile-doc-examples on purpose: that branch's examples are transpiled by its own compiler.
     //Builds from a linked site folder, so it doesn't share .docusaurus/ with a running dev server (or the host's own build)
-    const siteDir = createLinkedSiteDir(path.join(websiteDir, '.versions', `${version.name}-site`));
+    const siteDir = createLinkedSiteDir(path.join(toolingDir, '.versions', `${version.name}-site`));
     docusaurus(docusaurusBuildArgs(siteDir, outDir), {
         DOCS_BASE_URL: `${rootBaseUrl}${version.name}/`,
         DOCS_EDIT_BRANCH: version.branch,
@@ -372,7 +377,7 @@ function writeSharedFiles(siteRootDir, options = { include404: true }) {
 /**
  * A page that immediately redirects to `url` (keeping the #hash), and tells search engines `url` is the real page
  */
-function writeRedirect(filePath, url, title = 'BrighterScript') {
+function writeRedirect(filePath, url, title = 'roku-deploy') {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, [
         '<!doctype html>',
@@ -466,13 +471,13 @@ function buildOtherVersionsForDevInBackground() {
         }
         const startedAt = Date.now();
         //built somewhere else first, then swapped in, so the placeholder stays up until the whole site is there
-        const stagingDir = path.join(websiteDir, '.versions', 'staging', version.name);
-        const logPath = path.join(websiteDir, '.versions', `${version.name}-build.log`);
+        const stagingDir = path.join(toolingDir, '.versions', 'staging', version.name);
+        const logPath = path.join(toolingDir, '.versions', `${version.name}-build.log`);
         fs.rmSync(stagingDir, { recursive: true, force: true });
         console.log(`[site] building docs version "${version.name}" in the background...`);
         const log = fs.openSync(logPath, 'w');
         const child = spawn(process.execPath, [process.argv[1], 'build-version', version.name, stagingDir], {
-            cwd: websiteDir,
+            cwd: toolingDir,
             stdio: ['ignore', log, log]
         });
         child.on('exit', (code) => {

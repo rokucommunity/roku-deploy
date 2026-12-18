@@ -18,17 +18,17 @@ import { fileURLToPath } from 'node:url';
 import rehypeShiki from '@shikijs/rehype';
 import { transformerMetaHighlight, transformerNotationHighlight } from '@shikijs/transformers';
 
-const websiteDir = path.dirname(fileURLToPath(import.meta.url));
+const toolingDir = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * Where scripts/site.mjs saves the downloaded brightscript grammar
  */
-export const grammarPath = path.join(websiteDir, '.grammars', 'brightscript.tmLanguage.json');
+export const grammarPath = path.join(toolingDir, '.grammars', 'brightscript.tmLanguage.json');
 
 /**
  * A committed copy of the grammar, for when the download fails
  */
-export const fallbackGrammarPath = path.join(websiteDir, 'grammars', 'brightscript.tmLanguage.json');
+export const fallbackGrammarPath = path.join(toolingDir, 'grammars', 'brightscript.tmLanguage.json');
 
 /**
  * All the text in a hast node

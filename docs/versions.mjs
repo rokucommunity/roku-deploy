@@ -11,8 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 //realpath.native gives the path's true casing. On Windows, a lowercase drive letter (`c:\` vs `C:\`, i.e. from VS Code's terminal)
 //otherwise makes webpack load some modules twice and spew "multiple modules with names that only differ in casing" warnings
-export const websiteDir = fs.realpathSync.native(path.dirname(fileURLToPath(import.meta.url)));
-export const repoDir = path.resolve(websiteDir, '..');
+//(the site tooling lives in docs/, next to the markdown, like the vscode extension's docs)
+export const toolingDir = fs.realpathSync.native(path.dirname(fileURLToPath(import.meta.url)));
+export const repoDir = path.resolve(toolingDir, '..');
 
 /**
  * Where the whole site is hosted. If we move to a custom domain (i.e. roku-deploy.rokucommunity.com),
@@ -26,7 +27,7 @@ export const rootBaseUrl = '/roku-deploy/';
  * Only the host (mainline) build reads this. It's also written to /roku-deploy/versions.json for the version dropdown.
  * @type {Array<{ name: string; label: string; branch: string; current?: boolean }>}
  */
-export const versions = JSON.parse(fs.readFileSync(path.join(websiteDir, 'doc-versions.json'), 'utf8'));
+export const versions = JSON.parse(fs.readFileSync(path.join(toolingDir, 'doc-versions.json'), 'utf8'));
 
 /**
  * The version that this checkout of the repo *is*, based on package.json (i.e. `v0` while master is 0.x)
@@ -40,7 +41,7 @@ export const localVersionName = 'v' + JSON.parse(fs.readFileSync(path.join(repoD
 export const versionName = process.env.DOCS_VERSION_NAME || localVersionName;
 
 /**
- * This checkout's own docs/ folder
+ * This checkout's own docs/ folder, which holds the markdown and the site tooling (see `nonDocsFolders` in sidebar.mjs)
  */
 export const localDocsDir = path.join(repoDir, 'docs');
 

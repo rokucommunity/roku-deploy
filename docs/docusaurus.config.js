@@ -2,8 +2,8 @@
 import { themes as prismThemes } from 'prism-react-renderer';
 import fs from 'node:fs';
 import path from 'node:path';
-import { versions, versionName, docsDir, localDocsDir, strictLinks, rootBaseUrl, siteUrl, baseUrl, editBranch, websiteDir } from './versions.mjs';
-import { createSidebarItemsGenerator, sidebarFileName } from './sidebar.mjs';
+import { versions, versionName, docsDir, localDocsDir, strictLinks, rootBaseUrl, siteUrl, baseUrl, editBranch, toolingDir } from './versions.mjs';
+import { createSidebarItemsGenerator, sidebarFileName, nonDocsFolders } from './sidebar.mjs';
 import { getRehypeCodeHighlighting } from './code-highlighting.mjs';
 import remarkGithubAlerts from './remark-github-alerts.mjs';
 
@@ -100,20 +100,20 @@ const config = {
                             {
                                 test: /[\\/]@easyops-cn[\\/]docusaurus-search-local[\\/]dist[\\/]client[\\/]client[\\/]theme[\\/]worker\.js$/,
                                 enforce: 'pre',
-                                use: [path.join(websiteDir, 'scripts', 'search-highlight-loader.cjs')]
+                                use: [path.join(toolingDir, 'scripts', 'search-highlight-loader.cjs')]
                             },
                             //load search in the background once the page is idle, not when you first touch the search box (see scripts/search-preload-loader.cjs)
                             {
                                 test: /[\\/]@easyops-cn[\\/]docusaurus-search-local[\\/]dist[\\/]client[\\/]client[\\/]theme[\\/]SearchBar[\\/]SearchBar\.jsx$/,
                                 enforce: 'pre',
-                                use: [path.join(websiteDir, 'scripts', 'search-preload-loader.cjs')]
+                                use: [path.join(toolingDir, 'scripts', 'search-preload-loader.cjs')]
                             },
                             //the plugin's generated files import modules by absolute path, sometimes with a lowercase drive letter on Windows,
                             //which makes webpack load them twice. Fix their casing (see scripts/path-casing-loader.cjs)
                             process.platform === 'win32' && {
                                 test: /[\\/]\.docusaurus[\\/]@easyops-cn[\\/]docusaurus-search-local[\\/].*\.js$/,
                                 enforce: 'pre',
-                                use: [path.join(websiteDir, 'scripts', 'path-casing-loader.cjs')]
+                                use: [path.join(toolingDir, 'scripts', 'path-casing-loader.cjs')]
                             }
                         ].filter(Boolean)
                     }
@@ -131,7 +131,7 @@ const config = {
                         rules: [{
                             test: /[\\/]@easyops-cn[\\/]docusaurus-search-local[\\/]dist[\\/]client[\\/].*\.jsx?$/,
                             enforce: 'pre',
-                            use: [path.join(websiteDir, 'scripts', 'search-dev-loader.cjs')]
+                            use: [path.join(toolingDir, 'scripts', 'search-dev-loader.cjs')]
                         }]
                     },
                     devServer: {
@@ -185,6 +185,9 @@ const config = {
             ({
                 docs: {
                     path: docsDir,
+                    //docs/ also holds the site tooling, which must never be read as pages (this replaces docusaurus' own
+                    //default of ignoring `_` files and folders, so that's repeated here)
+                    exclude: [...nonDocsFolders.map(x => `${x}/**`), '**/_*.{md,mdx}', '**/_*/**'],
                     routeBasePath: '/',
                     //the docs folder's own sidebar.json (or ours, for releases from before sidebar.json existed)
                     sidebarItemsGenerator: createSidebarItemsGenerator(docsDir, path.join(localDocsDir, sidebarFileName)),
@@ -245,7 +248,7 @@ const config = {
                         items: [
                             { label: 'GitHub', href: repoUrl },
                             { label: 'npm', href: 'https://www.npmjs.com/package/roku-deploy' },
-                            //where the pages are written (each version's own branch), not the site tooling in website/
+                            //where the pages are written (each version's own branch), not the site tooling in docs/
                             { label: 'Edit these docs', href: `${repoUrl}/tree/${editBranch}/docs` }
                         ]
                     }

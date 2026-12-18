@@ -1,7 +1,7 @@
 {
-  "name": "roku-deploy-website",
+  "name": "roku-deploy-docs",
   "private": true,
-  "description": "Docs website for roku-deploy. Content lives in ../docs; this folder is just the site tooling.",
+  "description": "The docs site for roku-deploy. This folder holds the markdown pages and the site tooling.",
   "scripts": {
     "start": "node scripts/site.mjs start",
     "build": "node scripts/site.mjs build",

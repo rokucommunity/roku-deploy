@@ -1,6 +1,6 @@
 /**
  * Wraps the 404 page: instead of a dead end, send the reader to the "not in this version" page of whichever version the url
- * is in (i.e. /brighterscript/v1/spread-operator -> /brighterscript/v1/?missing=spread-operator), which keeps that version's
+ * is in (i.e. /roku-deploy/v1/spread-operator -> /roku-deploy/v1/?missing=spread-operator), which keeps that version's
  * sidebar. See src/components/MissingPage.js.
  *
  * GitHub Pages serves one root 404.html (the current version's) for every missing url, so this works out the version from

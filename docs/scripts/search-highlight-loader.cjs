@@ -9,7 +9,7 @@
 const pattern = /metadata: result\.matchData\.metadata,(\s*)tokens,/;
 
 const matchedWords = `
-//(added by website/scripts/search-highlight-loader.cjs)
+//(added by docs/scripts/search-highlight-loader.cjs)
 function __matchedWords(document, metadata, tokens) {
     const words = new Set();
     for (const term of Object.values(metadata || {})) {
@@ -24,7 +24,7 @@ function __matchedWords(document, metadata, tokens) {
 
 module.exports = function searchHighlightLoader(source) {
     if (!pattern.test(source)) {
-        throw new Error('search-highlight-loader: the search plugin\'s worker.js changed, so the matched-word highlighting can\'t be applied. See website/scripts/search-highlight-loader.cjs');
+        throw new Error('search-highlight-loader: the search plugin\'s worker.js changed, so the matched-word highlighting can\'t be applied. See docs/scripts/search-highlight-loader.cjs');
     }
     return source.replace(pattern, 'metadata: result.matchData.metadata,$1tokens: __matchedWords(document, result.matchData.metadata, tokens),') + matchedWords;
 };

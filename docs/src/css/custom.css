@@ -1,7 +1,7 @@
 /**
- * BrighterScript theme, layered on top of Docusaurus' default (Infima) theme.
+ * roku-deploy theme, layered on top of Docusaurus' default (Infima) theme.
  *
- * Brand color: the blue of the BrighterScript file icon in the editor (the same as TypeScript's), modeled after the
+ * Brand color: the blue of the BrightScript file icon in the editor, modeled after the
  * TypeScript docs. A subtle blue gradient is used sparingly as an accent stripe.
  */
 /* code font, same as the TypeScript docs. The text font (Segoe UI) is proprietary, so we use it via the system font stack */
@@ -11,7 +11,7 @@
 @import '@fontsource/open-sans/600.css';
 
 :root {
-    /* the same blue as the BrighterScript file icon in the editor (and TypeScript's brand blue) */
+    /* the same blue as the BrightScript file icon in the editor */
     --bs-blue: #3178c6;
     --bs-blue-deep: #235a97;
     --bs-gradient: linear-gradient(90deg, #235a97 0%, #3178c6 50%, #5fa8ee 100%);

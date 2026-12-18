@@ -42,19 +42,19 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            website/package-lock.json
+            docs/package-lock.json
 
       - run: npm ci
 
       - run: npm ci
-        working-directory: website
+        working-directory: docs
 
       - run: npm run build-docs
 
       #a re-run keeps the earlier attempt's artifact, so name each attempt's artifact uniquely
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: website/build
+          path: docs/build
           name: github-pages-${{ github.run_attempt }}
 
   #deploying from its own job gives the uploaded artifact time to show up in the artifacts API
