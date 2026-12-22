@@ -574,6 +574,15 @@ describe('device', function device() {
         //~20s happy path instead of sizing off the observed runtime alone.
         this.timeout(150_000);
 
+        //reboot before this block so it runs against a freshly-settled device instead of one still
+        //digesting the earlier back-to-back installs
+        before(async function rebootBeforeDeleteAllTests() {
+            this.timeout(180_000);
+            await rebootDeviceOrThrow(
+                'Could not reboot the device before the deleteAllSideloadedPlugins tests. The device is likely unhealthy.'
+            );
+        });
+
         it('deletes a single channel', async () => {
             //start clean
             await rd.deleteAllSideloadedPlugins(options);
