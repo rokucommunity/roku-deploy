@@ -5552,7 +5552,8 @@ describe('RokuDeploy', () => {
             let stub = mockDoPostRequest();
             let result = await rokuDeploy.rebootDevice({
                 device: { host: '1.2.3.4' },
-                password: 'password'
+                password: 'password',
+                wait: false
             });
             expect(result.rokuMessages).to.eql({ errors: [], infos: [], successes: [] });
             expect(stub.args[0][0].url).to.include(`/plugin_swup`);
@@ -5611,6 +5612,146 @@ describe('RokuDeploy', () => {
             });
         });
 
+        describe('rebootDevice wait', () => {
+            const reboot = (overrides: Record<string, any> = {}) => rokuDeploy.rebootDevice({ device: { host: '1.2.3.4' }, password: 'password', ...overrides });
+            let postStub: sinon.SinonStub;
+            let deviceInfoStub: sinon.SinonStub;
+            let pluginsStub: sinon.SinonStub;
+            let sleepStub: sinon.SinonStub;
+
+            beforeEach(() => {
+                postStub = mockDoPostRequest();
+                sleepStub = sinon.stub(util, 'sleep').resolves();
+                deviceInfoStub = sinon.stub(rokuDeploy as any, 'getDeviceInfo');
+                pluginsStub = sinon.stub(rokuDeploy as any, 'listSideloadedPlugins').resolves([]);
+            });
+
+            it('waits by default, until the uptime drops below what it was before the reboot', async () => {
+                //the first read is the firmware check, whose uptime is the baseline
+                deviceInfoStub.onCall(0).resolves({ 'software-version': '15.0.4', uptime: '500' });
+                //still up and still counting, so not rebooted yet
+                deviceInfoStub.onCall(1).resolves({ uptime: '503' });
+                deviceInfoStub.onCall(2).rejects(new Error('offline'));
+                deviceInfoStub.onCall(3).resolves({ uptime: '4' });
+
+                const result = await reboot();
+
+                expect(result.rokuMessages).to.eql({ errors: [], infos: [], successes: [] });
+                expect(deviceInfoStub.callCount).to.equal(4);
+                expect(postStub.getCall(0).calledBefore(deviceInfoStub.getCall(1))).to.be.true;
+                expect(deviceInfoStub.getCall(1).args[0]).to.include({ timeout: 3000 });
+                expect(deviceInfoStub.getCall(1).args[0].device).to.eql({ host: '1.2.3.4' });
+                expect(pluginsStub.callCount).to.equal(1);
+                expect(pluginsStub.getCall(0).args[0]).to.include({ password: 'password', timeout: 3000 });
+                //the device is given a moment to settle once it is back
+                expect(sleepStub.lastCall.args[0]).to.equal(5000);
+            });
+
+            it('keeps waiting while the installer is not answering yet', async () => {
+                deviceInfoStub.onCall(0).resolves({ 'software-version': '15.0.4', uptime: '500' });
+                deviceInfoStub.resolves({ uptime: '4' });
+                pluginsStub.onCall(0).rejects(new Error('installer not ready'));
+                pluginsStub.onCall(1).resolves([]);
+
+                await reboot();
+
+                expect(pluginsStub.callCount).to.equal(2);
+            });
+
+            it('recognizes the reboot by the device going offline when it does not report uptime', async () => {
+                deviceInfoStub.onCall(0).resolves({ 'software-version': '15.0.4' });
+                //answering again, but it never went down, so this is still the pre-reboot device
+                deviceInfoStub.onCall(1).resolves({});
+                deviceInfoStub.onCall(2).rejects(new Error('offline'));
+                deviceInfoStub.onCall(3).resolves({});
+
+                await reboot();
+
+                expect(deviceInfoStub.callCount).to.equal(4);
+                expect(pluginsStub.callCount).to.equal(1);
+            });
+
+            it('falls back to the device going offline when the uptime stops being reported', async () => {
+                deviceInfoStub.onCall(0).resolves({ 'software-version': '15.0.4', uptime: '500' });
+                deviceInfoStub.onCall(1).rejects(new Error('offline'));
+                deviceInfoStub.onCall(2).resolves({});
+
+                await reboot();
+
+                expect(pluginsStub.callCount).to.equal(1);
+            });
+
+            it('treats a device that refuses ecp requests as answering', async () => {
+                deviceInfoStub.onCall(0).resolves({ 'software-version': '15.0.4' });
+                deviceInfoStub.onCall(1).rejects(new Error('offline'));
+                deviceInfoStub.onCall(2).rejects(new errors.EcpNetworkAccessModeDisabledError('disabled'));
+
+                await reboot();
+
+                expect(pluginsStub.callCount).to.equal(1);
+            });
+
+            it('polls the given ecpPort and checks the installer with the given credentials', async () => {
+                deviceInfoStub.onCall(0).resolves({ 'software-version': '15.0.4', uptime: '500' });
+                deviceInfoStub.resolves({ uptime: '4' });
+
+                await reboot({ ecpPort: 9999, username: 'rokudev', packagePort: 8080 });
+
+                expect(deviceInfoStub.getCall(1).args[0].ecpPort).to.equal(9999);
+                expect(pluginsStub.getCall(0).args[0]).to.include({ username: 'rokudev', packagePort: 8080 });
+            });
+
+            it('resolves right after the reboot is requested with wait: false', async () => {
+                deviceInfoStub.resolves({ 'software-version': '15.0.4', uptime: '500' });
+
+                await reboot({ wait: false });
+
+                //only the firmware check
+                expect(deviceInfoStub.callCount).to.equal(1);
+                expect(pluginsStub.callCount).to.equal(0);
+                expect(sleepStub.callCount).to.equal(0);
+            });
+
+            it('throws when the timeout is already up', async () => {
+                deviceInfoStub.onCall(0).resolves({ 'software-version': '15.0.4', uptime: '500' });
+                deviceInfoStub.rejects(new Error('offline'));
+
+                let thrown: any;
+                try {
+                    await reboot({ waitTimeout: 0 });
+                } catch (e) {
+                    thrown = e;
+                }
+                expect(thrown).to.be.instanceOf(errors.DeviceUnreachableError);
+                expect(thrown.message).to.equal('Timed out after 0ms waiting for the device to reboot and come back online');
+            });
+
+            it('carries the last error when the device does not come back within the default wait', async () => {
+                deviceInfoStub.onCall(0).resolves({ 'software-version': '15.0.4', uptime: '500' });
+                const offline = new Error('offline');
+                deviceInfoStub.rejects(offline);
+                //each wait between polls moves the clock forward, so the deadline passes without real waiting
+                const clock = sinon.useFakeTimers({ now: 0, toFake: ['Date'] });
+                sleepStub.callsFake(() => {
+                    clock.tick(60_000);
+                    return Promise.resolve();
+                });
+                try {
+                    let thrown: any;
+                    try {
+                        await reboot();
+                    } catch (e) {
+                        thrown = e;
+                    }
+                    expect(thrown).to.be.instanceOf(errors.DeviceUnreachableError);
+                    expect(thrown.message).to.equal('Timed out after 120000ms waiting for the device to reboot and come back online');
+                    expect(thrown.cause).to.equal(offline);
+                } finally {
+                    clock.restore();
+                }
+            });
+        });
+
         describe('rebootDevice constructor defaults', () => {
             it('fails when host not provided in constructor or call', async () => {
                 const rd = new RokuDeploy({ password: 'pass' });
@@ -5630,7 +5771,7 @@ describe('RokuDeploy', () => {
                 const rd = new RokuDeploy({ device: { host: 'constructor-host' }, password: 'pass' });
                 sinon.stub(rd, 'getDeviceInfo').resolves({ 'software-version': '15.0.4' } as any);
                 const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '' });
-                await rd.rebootDevice({} as any);
+                await rd.rebootDevice({ wait: false } as any);
                 expect(stub.getCall(0).args[0].url).to.include('constructor-host');
             });
 
@@ -5638,7 +5779,7 @@ describe('RokuDeploy', () => {
                 const rd = new RokuDeploy({ device: { host: 'constructor-host' }, password: 'pass' });
                 sinon.stub(rd, 'getDeviceInfo').resolves({ 'software-version': '15.0.4' } as any);
                 const stub = sinon.stub(rd as any, 'doPostRequest').resolves({ body: '' });
-                await rd.rebootDevice({ device: { host: 'call-host' } } as any);
+                await rd.rebootDevice({ device: { host: 'call-host' }, wait: false } as any);
                 expect(stub.getCall(0).args[0].url).to.include('call-host');
             });
         });

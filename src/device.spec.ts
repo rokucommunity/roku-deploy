@@ -669,16 +669,15 @@ describe('device', function device() {
     //under sustained load is caught here, instead of only ever being exercised once, right before mocha exits
     describe('rebootDevice', () => {
         it('works, and confirms the device is still keeping up midway through the suite', async function rebootDevice() {
-            //a reboot takes the device offline for a while; the ceiling is driven by
-            //waitForDeviceOnline (up to ~120s) plus the reboot POST, not the observed happy-path time.
+            //a reboot takes the device offline for a while; the ceiling is driven by rebootDevice's own
+            //wait (up to 120s) plus the reboot POST, not the observed happy-path time.
             this.timeout(180_000);
             try {
                 //use a short per-request timeout so the reboot POST can't hang open past the device going
                 //down; without this it would inherit the 150s default and could orphan a socket if mocha's
-                //test-timeout fired first.
+                //test-timeout fired first. rebootDevice waits for the device to be back, so the next test
+                //doesn't run mid-reboot.
                 await rd.rebootDevice({ ...options, timeout: REQUEST_TIMEOUT });
-                //wait until the device is reachable again so the next test doesn't run mid-reboot
-                await waitForDeviceOnline(options.device.host);
             } catch (e) {
                 //the device is unhealthy; skip every remaining test in the suite instead of letting each
                 //one individually run and time out against it

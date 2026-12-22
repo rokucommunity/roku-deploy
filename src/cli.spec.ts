@@ -9,6 +9,8 @@ import { ConvertToSquashfsCommand } from './commands/ConvertToSquashfsCommand';
 import { RekeyDeviceCommand } from './commands/RekeyDeviceCommand';
 import { CreateSignedPackageCommand } from './commands/CreateSignedPackageCommand';
 import { DeleteDevChannelCommand } from './commands/DeleteDevChannelCommand';
+import { RebootCommand } from './commands/RebootCommand';
+import { CheckForUpdateCommand } from './commands/CheckForUpdateCommand';
 import { CaptureScreenshotCommand } from './commands/CaptureScreenshotCommand';
 import { GetDeviceInfoCommand } from './commands/GetDeviceInfoCommand';
 import { GetDevIdCommand } from './commands/GetDevIdCommand';
@@ -1078,6 +1080,57 @@ describe('cli', function cli() {
             it('accepts the flow flags on the real CLI under strict mode', () => {
                 realCliAcceptsFlags(`package --rekey --pkg k.pkg --sideload --dir ${rootDir} --no-squash --signingPassword sp`);
             });
+        });
+    });
+
+    describe('reboot', () => {
+        let logStub: sinon.SinonStub;
+        let rebootStub: sinon.SinonStub;
+
+        beforeEach(() => {
+            logStub = sinon.stub(console, 'log');
+            rebootStub = sinon.stub(rokuDeploy, 'rebootDevice').resolves({ rokuMessages: {} as any });
+        });
+
+        it('reboots the device and says when it has rebooted', async () => {
+            await new RebootCommand().run({ cwd: tempDir, config: false, host: '1.2.3.4', password: 'pass' });
+
+            //waiting is left to the library default
+            expect(rebootStub.getCall(0).args[0]).to.eql({ device: { host: '1.2.3.4' }, password: 'pass' });
+            expect(logStub.getCall(0).args[0]).to.equal('Rebooting the device...');
+            expect(logStub.getCall(1).args[0]).to.equal('The device has rebooted');
+        });
+
+        it('passes --no-wait and --waitTimeout through, and says the reboot was only requested', async () => {
+            await new RebootCommand().run({ cwd: tempDir, config: false, host: '1.2.3.4', password: 'pass', wait: false, waitTimeout: 5000 });
+
+            expect(rebootStub.getCall(0).args[0]).to.include({ wait: false, waitTimeout: 5000 });
+            expect(logStub.getCall(1).args[0]).to.equal('Reboot requested');
+        });
+    });
+
+    describe('checkForUpdate', () => {
+        let logStub: sinon.SinonStub;
+
+        beforeEach(() => {
+            logStub = sinon.stub(console, 'log');
+        });
+
+        it('prints what the device said about the update check', async () => {
+            const stub = sinon.stub(rokuDeploy, 'checkForUpdate').resolves({ rokuMessages: { successes: ['Checked for updates'], infos: ['Your device is up to date'], errors: [] } });
+
+            await new CheckForUpdateCommand().run({ cwd: tempDir, config: false, host: '1.2.3.4', password: 'pass' });
+
+            expect(stub.getCall(0).args[0]).to.eql({ device: { host: '1.2.3.4' }, password: 'pass' });
+            expect(logStub.getCall(0).args[0]).to.equal('Checked for updates\nYour device is up to date');
+        });
+
+        it('says the check was requested when the device sends no messages', async () => {
+            sinon.stub(rokuDeploy, 'checkForUpdate').resolves({ rokuMessages: { successes: [], infos: [], errors: [] } });
+
+            await new CheckForUpdateCommand().run({ cwd: tempDir, config: false, host: '1.2.3.4', password: 'pass' });
+
+            expect(logStub.getCall(0).args[0]).to.equal('Update check requested');
         });
     });
 

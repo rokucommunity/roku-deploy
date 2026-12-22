@@ -185,6 +185,12 @@ npx roku-deploy rekey --host 'ip.of.roku' --password 'password' --pkg './path/to
 # Delete the dev channel
 npx roku-deploy deleteDevChannel --host 'ip.of.roku' --password 'password'
 
+# Reboot the device and wait for it to come back online (add --no-wait to return right after the reboot is requested)
+npx roku-deploy reboot --host 'ip.of.roku' --password 'password'
+
+# Ask the device to check for a software update (a device that finds one may reboot to install it)
+npx roku-deploy checkForUpdate --host 'ip.of.roku' --password 'password'
+
 # Get device information
 npx roku-deploy getDeviceInfo --host 'ip.of.roku'
 
