@@ -1,0 +1,31 @@
+{
+    "$comment": "The docs site sidebar, which is also the order of the Previous/Next buttons. Each entry is a page (`file` is a markdown file's path within docs/) or a category of pages. A page shows its own `# heading` unless you give it a `label`. `npm run docs` and `npm run build-docs` add new pages here automatically with a best guess for where they belong, so move them if the guess is wrong.",
+    "items": [
+        { "file": "readme.md", "label": "Introduction" },
+        {
+            "label": "Getting Started",
+            "items": [
+                { "file": "getting-started/installation.md" },
+                { "file": "getting-started/configuration.md" }
+            ]
+        },
+        {
+            "label": "Guides",
+            "items": [
+                { "file": "guides/deploying.md" },
+                { "file": "guides/staging-and-zipping.md" },
+                { "file": "guides/files-array.md" },
+                { "file": "guides/npm-script.md" }
+            ]
+        },
+        {
+            "label": "Reference",
+            "items": [
+                { "file": "reference/options.md" },
+                { "file": "reference/user-agent.md" },
+                { "file": "reference/troubleshooting.md" }
+            ]
+        },
+        { "file": "contributing.md" }
+    ]
+}

@@ -1,0 +1,8 @@
+#the built site
+build/
+#per-version clones, staging, search-site, and the live dev-server files
+.versions/
+#the brightscript grammar downloaded at build time (committed fallback lives in grammars/)
+.grammars/
+node_modules/
+.docusaurus/
