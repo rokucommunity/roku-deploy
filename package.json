@@ -11,6 +11,8 @@
         "preversion": "npm run build && npm run lint && npm run test",
         "prepublishOnly": "npm run build",
         "watch": "npm run clean && tsc --watch",
+        "docs": "cd docs && npm install --no-audit --no-fund && node scripts/site.mjs start",
+        "build-docs": "cd docs && npm install --no-audit --no-fund && node scripts/site.mjs build",
         "lint": "eslint \"./src/**/*.ts\" && npm run check-eol",
         "check-eol": "check-eol --eol platform './*' 'src/**/*' '.github/**/*' '.vscode/*' '!**/node_modules/**/*' '!api/roku-deploy.api.md' '!testSignedPackage.pkg' '!package-lock.json'",
         "audit": "npm audit || audit-ci --config ./audit-ci.jsonc",
